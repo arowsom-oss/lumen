@@ -63,7 +63,7 @@
               <button type="button" id="provider-lens" aria-pressed="false">Google Lens</button>
             </div>
             <h1 id="lens-title">Bing visual search</h1>
-            <p class="lede" id="lens-lede">Choose, drop, or paste a picture. Bing opens the results.</p>
+            <p class="lede" id="lens-lede">Capture, choose, drop, or paste a picture. Bing opens the results in this tab.</p>
             <div id="dropzone" class="dropzone" tabindex="0">
               <div id="drop-empty">
                 <strong id="drop-label">Drop an image, paste with Ctrl+V, or paste an image link</strong>
@@ -180,7 +180,7 @@
       <h2 id="lens-help-title">Press Ctrl+V</h2>
       <p id="lens-help-copy">The picture is copied. Click the Google tab and paste.</p>
       <div class="dialog-actions">
-        <button type="button" class="pill fill" id="lens-focus">Show the Google tab</button>
+        <button type="button" class="pill fill" id="lens-focus">Open Google Lens</button>
         <a id="lens-download" class="pill outline" download="lumen-search.png">Download picture</a>
         <button type="button" class="pill outline" data-close>Close</button>
       </div>
@@ -261,10 +261,11 @@
 
   <div id="crop" class="crop" hidden>
     <div class="crop-bar">
-      <span>Drag a box around the part you want to search</span>
+      <span>Drag a box, or search the whole picture. Results stay in this tab.</span>
       <div class="page-actions">
         <button type="button" class="pill outline" id="crop-cancel">Cancel</button>
-        <button type="button" class="pill fill" id="crop-ok" disabled>Use this crop</button>
+        <button type="button" class="pill outline" id="crop-ok" disabled>Use this crop</button>
+        <button type="button" class="pill fill" id="crop-all">Search the whole picture</button>
       </div>
     </div>
     <div id="crop-stage" class="crop-stage"></div>

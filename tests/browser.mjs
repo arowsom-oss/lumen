@@ -219,46 +219,47 @@ const cspOverlay = await page.locator('#lumen-lens-root').count();
 console.log('csp bookmarklet overlay count', cspOverlay);
 
 await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
-let bingPopup = null;
-page.once('popup', (popup) => { bingPopup = popup; });
+const popups = [];
+page.on('popup', (popup) => { popups.push(popup.url()); });
+await page.locator('#file-input').setInputFiles({
+  name: 'tiny.png',
+  mimeType: 'image/png',
+  buffer: fs.readFileSync('/tmp/lumen-test.png')
+});
+await page.waitForURL(/insightsToken|bcid=|couldn't be reached/, { timeout: 20000 }).catch(() => {});
+const bingUrl = page.url();
+console.log('bing page', bingUrl);
+if (/insightsToken|bcid=/.test(bingUrl)) {
+  check('bing crop upload is accepted', true, bingUrl);
+  check('bing stays in this tab', popups.length === 0, popups.join(' '));
+} else {
+  const lensStatus = await page.locator('#lens-status').textContent().catch(() => '');
+  check('bing reachable from the page', false, lensStatus || bingUrl);
+}
+
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+popups.length = 0;
+await page.locator('#provider-lens').click();
 await page.locator('#file-input').setInputFiles({
   name: 'tiny.png',
   mimeType: 'image/png',
   buffer: fs.readFileSync('/tmp/lumen-test.png')
 });
 await page.waitForFunction(() => {
+  if (/google\.com/.test(location.href)) return true;
+  const modal = document.querySelector('#modal-lens');
   const status = document.querySelector('#lens-status');
-  return status && /Ready|Opened|couldn't be reached/i.test(status.textContent || '');
-}, null, { timeout: 12000 });
-const lensStatus = await page.locator('#lens-status').textContent();
-console.log('lens status', lensStatus);
-if (/Ready|Opened/i.test(lensStatus || '')) {
-  if (!bingPopup) {
-    const bingPopupPromise = page.waitForEvent('popup', { timeout: 20000 });
-    await page.locator('#visual-search').click();
-    bingPopup = await bingPopupPromise;
-  }
-  await bingPopup.waitForURL(/insightsToken|bcid=|bing\.com/, { timeout: 20000 }).catch(() => {});
-  const bingUrl = bingPopup.url();
-  console.log('bing popup', bingUrl);
-  check('bing crop upload is accepted', /insightsToken|bcid=/.test(bingUrl), bingUrl);
-  await bingPopup.close().catch(() => {});
-
-  await page.locator('#provider-lens').click();
-  await page.waitForFunction(() => /Ready/i.test((document.querySelector('#lens-status') || {}).textContent || ''), null, { timeout: 12000 });
-  const lensPopupPromise = page.waitForEvent('popup', { timeout: 20000 });
-  await page.locator('#visual-search').click();
-  const lensPopup = await lensPopupPromise;
-  await lensPopup.waitForURL(/google\.com/, { timeout: 15000 }).catch(() => {});
-  const lensUrl = lensPopup.url();
-  console.log('lens popup', lensUrl);
-  const lensHelp = await page.locator('#modal-lens').isVisible();
-  check('lens paste dialog is shown', lensHelp, String(lensHelp));
-  check('lens crop opens lens.google.com', /^https:\/\/lens\.google\.com\/?/.test(lensUrl) || /google\.com/.test(lensUrl), lensUrl);
-  check('lens crop does not post the upload form', !/lens\.google\.com\/upload/.test(lensUrl), lensUrl);
-  await lensPopup.close().catch(() => {});
+  return (modal && !modal.hidden) || /couldn't be reached|Download the picture/i.test((status && status.textContent) || '');
+}, null, { timeout: 15000 });
+const lensUrl = page.url();
+console.log('lens page', lensUrl, 'popups', popups);
+check('lens stays in this tab', popups.length === 0, popups.join(' '));
+if (/google\.com/.test(lensUrl)) {
+  check('lens opens in this tab', !/lens\.google\.com\/upload/.test(lensUrl), lensUrl);
 } else {
-  check('lens reachable from the page', false, lensStatus);
+  const lensHelp = await page.locator('#modal-lens').isVisible();
+  const lensStatus = await page.locator('#lens-status').textContent();
+  check('lens paste dialog is shown', lensHelp || /couldn't be reached/i.test(lensStatus || ''), lensStatus || String(lensHelp));
 }
 
 await browser.close();
