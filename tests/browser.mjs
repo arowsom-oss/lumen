@@ -82,7 +82,7 @@ await page.addInitScript(() => {
       accent: '#a6d49a',
       engine: 'google',
       provider: 'bing',
-      visual: 2,
+      visual: 3,
       hideAdLinks: true,
       bgColor: ''
     }));

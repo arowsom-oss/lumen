@@ -1667,7 +1667,7 @@
   function boot() {
     try {
       const raw = JSON.parse(localStorage.getItem('lumen.settings') || '{}');
-      if (!raw || raw.visual !== 2) LumenStore.saveSettings(state.settings);
+      if (!raw || raw.visual !== 3) LumenStore.saveSettings(state.settings);
     } catch (err) {
       LumenStore.saveSettings(state.settings);
     }

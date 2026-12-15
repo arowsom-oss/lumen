@@ -14,7 +14,7 @@
     accent: '#a6d49a',
     engine: 'google',
     provider: 'bing',
-    visual: 2,
+    visual: 3,
     hideAdLinks: true,
     bgColor: ''
   };
@@ -24,9 +24,9 @@
     try { stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
     const settings = Object.assign({}, DEFAULTS, stored || {});
     if (!settings.engine) settings.engine = 'google';
-    if (settings.visual !== 2) {
+    if (!stored || stored.visual !== 3) {
       settings.provider = 'bing';
-      settings.visual = 2;
+      settings.visual = 3;
     }
     if (settings.provider !== 'lens') settings.provider = 'bing';
     return settings;
