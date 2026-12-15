@@ -58,17 +58,17 @@ The redirect happens before the page draws. Private mode does not save that sear
 
 Chrome can also notice an OpenSearch description. On the first visit that file has no address in it, so the suggestion may be missing. After you have opened Lumen once, a service worker fills in the real address. The **Copy** button is the line to trust.
 
-## Google Lens and Bing
+## Picture search
 
-The home page is a Lens panel. Pick **Google Lens** or **Bing**.
+The home page searches a picture with **Bing**. That upload opens the results. **Google Lens** is still there, and Google makes you paste the picture into its tab.
 
 - **Capture screen** (or Alt+L) asks Chrome to share a tab or the screen. Drag a box, then confirm.
-- You can also drop an image, choose a file, or paste with Ctrl+V. Pasting an image link uses the link instead of a copy of the file.
+- Choose a picture, drop one, or paste one with Ctrl+V. Bing opens the results. If the file picker uses up the click, the picture stays on the page and **Search with Bing** opens the results. Pasting an image link uses the link instead of a copy of the file.
 - An image link opens the official page directly:
   - Google Lens: `https://lens.google.com/uploadbyurl?url=` plus the address
   - Bing: `https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:` plus the address
 - A crop sent to Bing is posted to Bing's own upload (`iss=sbiupload`, fields `cbir` and `imageBin`). That is Bing's normal form, not a relay.
-- A crop sent to Google Lens cannot be posted from another website. Google returns 403 when the browser sends an Origin header, which it always does for that form. Lumen copies the picture and opens `https://lens.google.com/`. That page says to drag or upload an image. Paste with Ctrl+V. A check in Chrome showed that paste starts a Lens search (`udm=26`).
+- A crop sent to Google Lens cannot be posted from another website. Google returns 403 when the browser sends an Origin header, which it always does for that form. Lumen copies the picture, opens `https://lens.google.com/`, and shows a dialog that says to press Ctrl+V in that tab. That page says “Search any image with Google Lens.” If the copy is blocked, download the picture and drag it onto the page. A check in Chrome showed that paste starts a Lens search (`udm=26`).
 - If the check to `lens.google.com` or `www.bing.com` fails, Lumen shows "Google Lens couldn't be reached on this network" or "Bing couldn't be reached on this network" and does not open another site.
 
 Recent crops are kept on this device only (up to 8). Private mode does not keep them.
@@ -77,7 +77,7 @@ Chrome already has its own command: right-click an image and look for **Search i
 
 ### Lens on other sites
 
-Drag the **Lens** button to Chrome's bookmarks bar. On another page, click it. The overlay can capture that tab, or you can click an image that has a normal `http` or `https` address.
+Drag the **Search** button to Chrome's bookmarks bar. On another page, click it. The overlay can capture that tab, or you can click an image that has a normal `http` or `https` address. Bing is selected, so the picture search finishes on Bing.
 
 A page with a strict Content-Security-Policy (`script-src`) will not run the bookmarklet. Use Chrome's own Lens menu there.
 

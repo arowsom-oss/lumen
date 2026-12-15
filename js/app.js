@@ -222,6 +222,38 @@
     return !!opened;
   }
 
+  let lensTab = null;
+  let pendingTab = null;
+
+  function holdTab() {
+    const tab = window.open('about:blank', 'lumen-visual');
+    if (!tab) return null;
+    try {
+      tab.document.title = 'Opening image search';
+      tab.document.body.innerHTML = '<p style="font-family:system-ui,sans-serif;padding:24px">Opening image search…</p>';
+    } catch (err) {}
+    lensTab = tab;
+    return tab;
+  }
+
+  function showLensHelp(copied) {
+    const copy = $('lens-help-copy');
+    const title = $('lens-help-title');
+    if (copied) {
+      title.textContent = 'Press Ctrl+V';
+      copy.textContent = 'The picture is copied. Click the Google tab and press Ctrl+V. On a Mac, press Command+V. That page says “Search any image with Google Lens.”';
+    } else {
+      title.textContent = 'Drag the picture';
+      copy.textContent = 'Google Lens is open, and this browser blocked the copy. Download the picture, then drag it onto the Google page.';
+    }
+    const link = $('lens-download');
+    if (state.lens.png) {
+      if (link.href && link.href.startsWith('blob:')) URL.revokeObjectURL(link.href);
+      link.href = URL.createObjectURL(state.lens.png);
+    }
+    $('modal-lens').hidden = false;
+  }
+
   function prepareEmbed(tab, entry, userGesture) {
     if (!entry || entry.kind !== 'web' || !entry.url) {
       tab.embed = null;
@@ -461,9 +493,9 @@
       return 'Private is on. Lumen will not save history or captures until you turn it off or close the browser.';
     }
     if (state.settings.provider === 'bing') {
-      return 'Capture a region or drop an image. Crops go through Bing’s own upload. Image links open Bing visual search.';
+      return 'Choose, drop, or paste a picture. Bing opens the results.';
     }
-    return 'Capture a region or drop an image. Image links open Google Lens directly. A crop is copied so you can paste it on the Lens tab.';
+    return 'Google Lens cannot take the picture from this page. Search copies it, then you press Ctrl+V in the Google tab.';
   }
 
   function filteredItems(items, query) {
@@ -822,7 +854,7 @@
   function readyMessage() {
     if (state.lens.mode === 'url') return 'This sends the image address, not a copy of the file.';
     if (state.settings.provider === 'bing') return 'Ready to search.';
-    return 'Ready. Search copies the picture and opens Google Lens — paste it there with Ctrl+V.';
+    return 'Ready. Search opens Google Lens with this picture copied — then press Ctrl+V in that tab.';
   }
 
   function visualReady() {
@@ -923,7 +955,7 @@
     });
   }
 
-  async function setFilePreview(blob) {
+  async function setFilePreview(blob, tab) {
     const jpeg = await recompress(blob);
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens.mode = 'file';
@@ -936,9 +968,17 @@
     showPreview();
     setLensStatus('Checking…');
     state.lens.reachable = await checkReachable(state.settings.provider);
-    if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage(state.settings.provider));
-    else if (!state.lens.png && state.settings.provider !== 'bing') setLensStatus('Could not prepare that image.');
-    else setLensStatus(readyMessage());
+    if (!state.lens.reachable) {
+      if (tab && !tab.closed) tab.close();
+      setLensStatus(LumenVisual.unreachableMessage(state.settings.provider));
+    } else if (!state.lens.png && state.settings.provider !== 'bing') {
+      if (tab && !tab.closed) tab.close();
+      setLensStatus('Could not prepare that image.');
+    } else if (tab && !tab.closed) {
+      submitVisual(tab);
+    } else {
+      setLensStatus(readyMessage());
+    }
     showPreview();
   }
 
@@ -961,13 +1001,43 @@
     showPreview();
   }
 
-  function submitVisual() {
+  function finishVisual(provider, url, title) {
+    rememberVisual(url, title);
+    if (!state.private && state.lens.blob) {
+      LumenStore.saveCapture({
+        id: uid(),
+        provider,
+        created: Date.now(),
+        blob: state.lens.blob
+      }).then(loadThumbs).catch(() => {});
+    }
+  }
+
+  function goToLens(tab, copied) {
+    const target = tab && !tab.closed ? tab : null;
+    if (target) {
+      target.location = LumenVisual.LENS_HOME;
+      try { target.opener = null; } catch (err) {}
+      lensTab = target;
+    } else if (!openExternal(LumenVisual.LENS_HOME)) {
+      toast('Allow pop-ups for Lumen, then try again.');
+    }
+    showLensHelp(copied);
+    setLensStatus(copied
+      ? 'Press Ctrl+V in the Google tab.'
+      : 'Download the picture and drag it onto Google Lens.');
+    finishVisual('lens', LumenVisual.LENS_HOME, 'Google Lens');
+  }
+
+  function submitVisual(tab) {
     const provider = state.settings.provider === 'bing' ? 'bing' : 'lens';
     if (state.lens.reachable === false) {
+      if (tab && !tab.closed) tab.close();
       setLensStatus(LumenVisual.unreachableMessage(provider));
       return;
     }
     if (state.lens.mode === 'url' && state.lens.imageUrl) {
+      if (tab && !tab.closed) tab.close();
       const url = LumenVisual.destinationForImage(provider, state.lens.imageUrl);
       if (!openExternal(url)) toast('Allow pop-ups for Lumen, then try again.');
       rememberVisual(url, state.lens.imageUrl);
@@ -980,7 +1050,7 @@
       form.method = 'POST';
       form.action = LumenVisual.BING_UPLOAD;
       form.enctype = 'multipart/form-data';
-      form.target = '_blank';
+      form.target = tab && !tab.closed ? 'lumen-visual' : '_blank';
       form.style.display = 'none';
       const cbir = document.createElement('input');
       cbir.name = 'cbir';
@@ -992,33 +1062,30 @@
       document.body.appendChild(form);
       form.submit();
       form.remove();
-      setLensStatus('Opened Bing visual search.');
-    } else {
-      if (!state.lens.png) return;
-      try {
-        const pending = navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': state.lens.png })
-        ]);
-        pending.then(() => {
-          setLensStatus('Copied. On the Google Lens tab, paste with Ctrl+V.');
-        }, () => {
-          setLensStatus('Google Lens is open. The copy was blocked — save the picture and drop it there.');
-        });
-      } catch (err) {
-        setLensStatus('Google Lens is open. This browser blocked the copy — save the picture and drop it there.');
+      if (tab && !tab.closed) {
+        try { tab.opener = null; } catch (err) {}
       }
-      if (!openExternal(LumenVisual.LENS_HOME)) toast('Allow pop-ups for Lumen, then try again.');
+      setLensStatus('Opened Bing visual search.');
+      finishVisual('bing', LumenVisual.BING_HOME, 'Bing visual search');
+      return;
     }
-    const home = provider === 'bing' ? LumenVisual.BING_HOME : LumenVisual.LENS_HOME;
-    rememberVisual(home, provider === 'bing' ? 'Bing visual search' : 'Google Lens');
-    if (!state.private && state.lens.blob) {
-      LumenStore.saveCapture({
-        id: uid(),
-        provider,
-        created: Date.now(),
-        blob: state.lens.blob
-      }).then(loadThumbs).catch(() => {});
+    if (!state.lens.png) return;
+    const png = state.lens.png;
+    let settled = false;
+    const done = (copied) => {
+      if (settled) return;
+      settled = true;
+      goToLens(tab, copied);
+    };
+    try {
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(
+        () => done(true),
+        () => done(false)
+      );
+    } catch (err) {
+      done(false);
     }
+    setTimeout(() => done(false), 1200);
   }
 
   function rememberVisual(url, title) {
@@ -1155,7 +1222,10 @@
         resolve(value);
       };
       $('crop-cancel').onclick = () => finish(null);
-      $('crop-ok').onclick = () => finish(LumenCrop.selectionToPixels(sel, display, imageW, imageH));
+      $('crop-ok').onclick = () => {
+        pendingTab = holdTab();
+        finish(LumenCrop.selectionToPixels(sel, display, imageW, imageH));
+      };
     });
   }
 
@@ -1207,10 +1277,13 @@
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     const bitmapUrl = URL.createObjectURL(blob);
     const pixels = await openCropper(bitmapUrl, canvas.width, canvas.height);
+    const tab = pendingTab;
+    pendingTab = null;
     if (pixels) {
       const cropped = await cropToBlob(bitmapUrl, pixels);
-      if (cropped) await setFilePreview(cropped);
-    }
+      if (cropped) await setFilePreview(cropped, tab);
+      else if (tab && !tab.closed) tab.close();
+    } else if (tab && !tab.closed) tab.close();
     URL.revokeObjectURL(bitmapUrl);
   }
 
@@ -1232,7 +1305,7 @@
       const file = image.getAsFile();
       if (file) {
         event.preventDefault();
-        setFilePreview(file);
+        setFilePreview(file, holdTab());
       }
       return;
     }
@@ -1249,7 +1322,7 @@
     $('dropzone').classList.remove('is-drag');
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (file && file.type.startsWith('image/')) {
-      setFilePreview(file);
+      setFilePreview(file, holdTab());
       return;
     }
     const text = (event.dataTransfer.getData('text/uri-list') || event.dataTransfer.getData('text/plain') || '').trim();
@@ -1481,17 +1554,32 @@
     $('choose-file').addEventListener('click', () => $('file-input').click());
     $('file-input').addEventListener('change', () => {
       const file = $('file-input').files && $('file-input').files[0];
-      if (file) setFilePreview(file);
+      const tab = navigator.userActivation && navigator.userActivation.isActive ? holdTab() : null;
+      if (file) setFilePreview(file, tab);
       $('file-input').value = '';
     });
-    $('visual-search').addEventListener('click', submitVisual);
+    $('visual-search').addEventListener('click', () => {
+      if (state.lens.mode === 'url') submitVisual(null);
+      else submitVisual(holdTab());
+    });
+    $('lens-focus').addEventListener('click', () => {
+      if (lensTab && !lensTab.closed) {
+        lensTab.focus();
+        return;
+      }
+      const opened = window.open(LumenVisual.LENS_HOME, 'lumen-visual');
+      if (opened) {
+        try { opened.opener = null; } catch (err) {}
+        lensTab = opened;
+      } else toast('Allow pop-ups for Lumen, then try again.');
+    });
     $('preview-clear').addEventListener('click', clearPreview);
     $('dropzone').addEventListener('click', (event) => {
-      if (event.target.closest('button')) return;
-      if (!state.lens.mode) startCapture();
+      if (event.target.closest('button, a')) return;
+      if (!state.lens.mode) $('file-input').click();
     });
     $('dropzone').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !state.lens.mode) startCapture();
+      if (event.key === 'Enter' && !state.lens.mode) $('file-input').click();
     });
     window.addEventListener('dragover', (event) => {
       event.preventDefault();
@@ -1577,6 +1665,12 @@
   }
 
   function boot() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('lumen.settings') || '{}');
+      if (!raw || raw.visual !== 2) LumenStore.saveSettings(state.settings);
+    } catch (err) {
+      LumenStore.saveSettings(state.settings);
+    }
     document.documentElement.removeAttribute('data-redirecting');
     state.private = LumenStore.isPrivate();
     applyTheme();

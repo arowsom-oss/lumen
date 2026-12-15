@@ -12,7 +12,7 @@
 
   var LENS_HOME = 'https://lens.google.com/';
   var BING_UPLOAD = 'https://www.bing.com/images/search?view=detailv2&iss=sbiupload';
-  var provider = 'lens';
+  var provider = 'bing';
   var imageMode = false;
   var removed = false;
 
@@ -40,8 +40,8 @@
   });
   root.id = 'lumen-lens-root';
 
-  var title = el('div', { fontWeight: '500', fontSize: '16px', marginBottom: '4px' }, 'Lumen Lens');
-  var status = el('div', { color: '#a8b0a4', fontSize: '13px', marginBottom: '10px' }, 'Capture this tab, or click an image.');
+  var title = el('div', { fontWeight: '500', fontSize: '16px', marginBottom: '4px' }, 'Search a picture');
+  var status = el('div', { color: '#a8b0a4', fontSize: '13px', marginBottom: '10px' }, 'Bing opens the results. Capture this tab, or click an image.');
   var row = el('div', { display: 'flex', gap: '8px', marginBottom: '10px' });
 
   function pill(label, filled) {
@@ -59,14 +59,14 @@
 
   var capBtn = pill('Capture tab', true);
   var imgBtn = pill('Click an image', false);
-  var lensBtn = pill('Lens', true);
-  var bingBtn = pill('Bing', false);
+  var lensBtn = pill('Lens', false);
+  var bingBtn = pill('Bing', true);
   var closeBtn = pill('Close', false);
   row.appendChild(capBtn);
   row.appendChild(imgBtn);
   var prow = el('div', { display: 'flex', gap: '8px', flexWrap: 'wrap' });
-  prow.appendChild(lensBtn);
   prow.appendChild(bingBtn);
+  prow.appendChild(lensBtn);
   prow.appendChild(closeBtn);
   root.appendChild(title);
   root.appendChild(status);
@@ -127,16 +127,23 @@
 
   function postPrepared(blob, b64) {
     if (provider !== 'bing') {
+      var tab = window.open('about:blank', '_blank');
+      var go = function (copied) {
+        if (tab && !tab.closed) tab.location = LENS_HOME;
+        else openOfficial(LENS_HOME);
+        status.textContent = copied
+          ? 'Press Ctrl+V in the Google tab. The picture is copied.'
+          : 'Google Lens is open. The copy was blocked — drag the picture onto that page.';
+      };
       try {
         navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(function () {
-          status.textContent = 'Copied. On the Google Lens tab, paste with Ctrl+V.';
+          go(true);
         }, function () {
-          status.textContent = 'Google Lens is open. The copy was blocked — save the picture and drop it there.';
+          go(false);
         });
       } catch (e) {
-        status.textContent = 'Google Lens is open. This page blocked the copy — save the picture and drop it there.';
+        go(false);
       }
-      openOfficial(LENS_HOME);
       return;
     }
     var form = document.createElement('form');

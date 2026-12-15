@@ -13,7 +13,8 @@
     theme: 'system',
     accent: '#a6d49a',
     engine: 'google',
-    provider: 'lens',
+    provider: 'bing',
+    visual: 2,
     hideAdLinks: true,
     bgColor: ''
   };
@@ -23,7 +24,11 @@
     try { stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
     const settings = Object.assign({}, DEFAULTS, stored || {});
     if (!settings.engine) settings.engine = 'google';
-    if (settings.provider !== 'bing') settings.provider = 'lens';
+    if (settings.visual !== 2) {
+      settings.provider = 'bing';
+      settings.visual = 2;
+    }
+    if (settings.provider !== 'lens') settings.provider = 'bing';
     return settings;
   }
 
