@@ -69,7 +69,7 @@ The home page keeps the picture and shows the matches underneath it. Nothing abo
   - Bing: `https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:` plus the address
 - A crop sent to Bing is posted to Bing's own upload (`iss=sbiupload`, fields `cbir` and `imageBin`). That is Bing's normal form, not a relay.
 - The matches are Bing's visual search, shown in the page. Bing blocks Google Lens from accepting a picture posted by another site, so the start page no longer sends you there.
-- If the check to `lens.google.com` or `www.bing.com` fails, Lumen shows "Google Lens couldn't be reached on this network" or "Bing couldn't be reached on this network" and does not open another site.
+- If Bing can't be reached, Lumen shows "Bing couldn't be reached on this network" and does not send the picture somewhere else.
 
 Recent crops are kept on this device only (up to 8). Private mode does not keep them.
 

@@ -476,9 +476,9 @@
 
   function ledeText() {
     if (state.private) {
-      return 'Private is on. Lumen will not save history or captures until you turn it off or close the browser.';
+      return 'Private is on, so this picture is not saved. Similar pictures and matching pages still stay on this screen.';
     }
-    return 'Capture the screen or drop a picture. The matches stay on this page.';
+    return 'Capture the screen, drop a photo, or paste one. Similar pictures and matching pages stay on this screen.';
   }
 
   function filteredItems(items, query) {
@@ -826,7 +826,7 @@
   }
 
   function updateProviderUi() {
-    $('lens-title').textContent = 'Search a picture';
+    $('lens-title').textContent = 'Look up a picture';
     $('lens-lede').textContent = ledeText();
   }
 
@@ -860,9 +860,12 @@
   }
 
   function showMatches() {
-    $('visual-frame').hidden = false;
+    const frame = $('visual-frame');
+    frame.hidden = false;
     $('lens-panel').classList.add('is-results');
     $('home-grid').classList.add('is-results');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    frame.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   }
 
   function clearPreview() {
@@ -956,7 +959,7 @@
     state.lens.previewUrl = URL.createObjectURL(jpeg);
     state.lens.reachable = null;
     showPreview();
-    setLensStatus('Checking…');
+    setLensStatus('Looking at the picture…');
     state.lens.reachable = await checkReachable('bing');
     if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage('bing'));
     else if (!state.lens.bingB64) setLensStatus('Could not prepare that image.');
@@ -977,7 +980,7 @@
     state.lens.mode = 'url';
     state.lens.imageUrl = parsed.href;
     showPreview();
-    setLensStatus('Checking…');
+    setLensStatus('Looking at the picture…');
     state.lens.reachable = await checkReachable('bing');
     if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage('bing'));
     else await submitVisual();
@@ -1022,7 +1025,10 @@
       return;
     }
     if (!state.lens.bingB64) return;
-    await finishVisual('bing', LumenVisual.BING_HOME, 'Picture search');
+    await Promise.race([
+      finishVisual('bing', LumenVisual.BING_HOME, 'Picture search'),
+      new Promise((resolve) => setTimeout(resolve, 800))
+    ]);
     showMatches();
     const previous = document.getElementById('lumen-visual-form');
     if (previous) previous.remove();
@@ -1499,6 +1505,10 @@
         bgObjectUrl = '';
         document.documentElement.style.removeProperty('--page-image');
       }).catch(() => {});
+    });
+    $('visual-frame').addEventListener('load', () => {
+      if ($('visual-frame').hidden) return;
+      setLensStatus('Matches are on this page. Crop searches one part of the picture.');
     });
     $('capture-btn').addEventListener('click', startCapture);
     $('lens-toolbar').addEventListener('click', () => {

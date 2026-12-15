@@ -103,7 +103,7 @@ await page.evaluate(() => {
 });
 await page.reload({ waitUntil: 'domcontentloaded' });
 await page.waitForSelector('.lens-panel h1');
-check('home title', (await page.locator('#lens-title').textContent()) === 'Search a picture');
+check('home title', (await page.locator('#lens-title').textContent()) === 'Look up a picture');
 check('bookmark visible', await page.getByRole('button', { name: 'Python docs' }).count() > 0);
 await page.screenshot({ path: path.join(shots, 'home-dark.png') });
 const overflow1366 = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
@@ -246,6 +246,40 @@ if (/couldn't be reached/i.test(status || '')) {
   await page.setViewportSize({ width: 1366, height: 768 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
   check('no horizontal overflow with matches', !overflow);
+  const history = await page.evaluate(() => localStorage.getItem('lumen.history') || '');
+  check('picture search is remembered', history.includes('Picture search'), history.slice(0, 180));
+  await page.locator('#crop-current').click();
+  await page.waitForSelector('#crop:not([hidden])');
+  await page.locator('#crop-all').click();
+  await page.waitForFunction(() => document.querySelector('#crop').hidden);
+  const afterCrop = page.url();
+  check('crop stays on this page', afterCrop.startsWith(origin), afterCrop);
+  await page.locator('#preview-clear').click();
+  const frameHidden = await page.locator('#visual-frame').isHidden();
+  check('clear hides matches', frameHidden);
+  const beforePrivate = await page.evaluate(() => localStorage.getItem('lumen.history'));
+  await page.locator('#private-btn').click();
+  await page.locator('#file-input').setInputFiles({
+    name: 'eiffel.jpg',
+    mimeType: 'image/jpeg',
+    buffer: fs.readFileSync('/tmp/eiffel.jpg')
+  });
+  await page.waitForFunction(() => {
+    const frame = document.getElementById('visual-frame');
+    return frame && !frame.hidden;
+  }, null, { timeout: 15000 });
+  const afterPrivate = await page.evaluate(() => localStorage.getItem('lumen.history'));
+  check('private picture is not saved', beforePrivate === afterPrivate, afterPrivate);
+  await page.locator('#private-btn').click();
+  await page.locator('#preview-clear').click();
+  await page.locator('[data-open="bookmarks"]').click();
+  await page.waitForFunction(() => !document.querySelector('#view-bookmarks').hidden);
+  check('bookmarks page opens', await page.locator('#bookmark-list').count() > 0);
+  await page.locator('#setup-link').click();
+  await page.waitForSelector('#site-search-url');
+  const copied = await page.locator('#site-search-url').textContent();
+  check('setup explains picture search', (await page.locator('#view-setup').innerText()).includes('Look up a picture'));
+  check('site search string', /\/\?q=%s$/.test(copied || ''), copied);
 }
 
 await browser.close();

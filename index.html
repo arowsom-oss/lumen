@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Lumen is a start page and light browser shell that runs in a Chrome tab.">
+  <meta name="description" content="Lumen looks up a picture and shows similar images and matching pages on the same screen.">
   <meta name="robots" content="noindex">
   <title>Lumen</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -43,7 +43,7 @@
         </div>
         <div class="tool-cluster">
           <button type="button" class="icon-btn" id="star" aria-label="Bookmark this page" aria-pressed="false"></button>
-          <button type="button" class="icon-btn" id="lens-toolbar" aria-label="Capture for Lens or Bing"></button>
+          <button type="button" class="icon-btn" id="lens-toolbar" aria-label="Capture screen"></button>
           <button type="button" class="pill outline" id="private-btn" aria-pressed="false">Private</button>
           <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings"></button>
           <button type="button" class="text-btn" id="setup-link">Setup</button>
@@ -58,12 +58,12 @@
       <section id="view-home" class="view" aria-label="New tab">
         <div class="home" id="home-grid">
           <section class="lens-panel" id="lens-panel" aria-label="Visual search">
-            <h1 id="lens-title">Search a picture</h1>
-            <p class="lede" id="lens-lede">Capture the screen or drop a picture. The matches stay on this page.</p>
+            <h1 id="lens-title">Look up a picture</h1>
+            <p class="lede" id="lens-lede">Capture the screen, drop a photo, or paste one. Similar pictures and matching pages stay on this screen.</p>
             <div id="dropzone" class="dropzone" tabindex="0">
               <div id="drop-empty">
                 <strong id="drop-label">Drop a picture, or paste one with Ctrl+V</strong>
-                <div class="hint">You can also paste a picture link</div>
+                <div class="hint">Alt+L captures the screen. You can also paste a picture link.</div>
               </div>
               <img id="preview" class="preview" alt="Picture you are searching" hidden>
               <div id="preview-url" class="row-title" hidden></div>
@@ -79,8 +79,8 @@
               <input id="file-input" type="file" accept="image/*" hidden>
               <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Search</a>
             </div>
-            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture matches" hidden></iframe>
             <div class="thumbs" id="thumbs" aria-label="Recent captures"></div>
+            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture matches" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
           </section>
           <aside class="side">
             <section class="list-card" aria-label="Bookmarks">
@@ -135,6 +135,14 @@
       <section id="view-setup" class="view" hidden aria-label="Setup">
         <div class="page setup">
           <div class="page-card" style="padding: 8px 20px 24px;">
+            <h2>Look up a picture</h2>
+            <ol>
+              <li>On the start page, click <strong>Capture screen</strong> or <strong>Choose image</strong>. You can also drop or paste a picture.</li>
+              <li>The picture stays at the top. Similar pictures and pages that match it load underneath.</li>
+              <li>Click <strong>Crop</strong> if you only want one part of the picture searched.</li>
+            </ol>
+            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's. The matches are Bing's visual search, shown here. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else.</p>
+
             <h2>Use Lumen from Chrome's address bar</h2>
             <p>This is a site search, the same kind of shortcut as the ones in your settings screenshots. School devices often let you add one even when you cannot install apps.</p>
             <ol>
