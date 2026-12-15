@@ -1,0 +1,264 @@
+import { chromium } from 'playwright-core';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const shots = path.join(root, 'docs', 'screenshots');
+fs.mkdirSync(shots, { recursive: true });
+
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.xml': 'application/opensearchdescription+xml',
+  '.webmanifest': 'application/manifest+json'
+};
+
+function serve(req, res) {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  if (url.pathname === '/fixture/ok') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>ok</title><h1 id="mark">EMBED_OK</h1>');
+    return;
+  }
+  if (url.pathname === '/fixture/deny') {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Frame-Options': 'DENY'
+    });
+    res.end('<!doctype html><h1 id="secret">SECRET</h1>');
+    return;
+  }
+  if (url.pathname === '/fixture/csp') {
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "script-src 'self'"
+    });
+    res.end('<!doctype html><title>csp</title><p id="csp-page">CSP page</p><img id="photo" alt="photo" src="/favicon.svg">');
+    return;
+  }
+  if (url.pathname === '/fixture/photo') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>photo</title><img id="photo" alt="photo" src="/favicon.svg"><p>Bookmarklet target</p>');
+    return;
+  }
+  let filePath = decodeURIComponent(url.pathname);
+  if (filePath.endsWith('/')) filePath += 'index.html';
+  const abs = path.join(root, filePath);
+  if (!abs.startsWith(root) || !fs.existsSync(abs) || fs.statSync(abs).isDirectory()) {
+    res.writeHead(404);
+    res.end('not found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': types[path.extname(abs)] || 'application/octet-stream' });
+  fs.createReadStream(abs).pipe(res);
+}
+
+const server = http.createServer(serve);
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+const origin = `http://127.0.0.1:${port}`;
+const failures = [];
+
+function check(name, cond, detail) {
+  if (!cond) failures.push(name + (detail ? ': ' + detail : ''));
+  else console.log('ok', name);
+}
+
+const browser = await chromium.launch({
+  executablePath: '/usr/local/bin/google-chrome',
+  headless: true,
+  args: ['--no-sandbox', '--disable-gpu']
+});
+
+const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+await page.addInitScript(() => {
+  if (!localStorage.getItem('lumen.settings')) {
+    localStorage.setItem('lumen.settings', JSON.stringify({
+      theme: 'dark',
+      accent: '#a6d49a',
+      engine: 'google',
+      provider: 'lens',
+      hideAdLinks: true,
+      bgColor: ''
+    }));
+  }
+  if (!localStorage.getItem('lumen.bookmarks')) {
+    localStorage.setItem('lumen.bookmarks', JSON.stringify([
+      { id: 'b1', title: 'Python docs', url: 'https://docs.python.org/3/', folder: 'School', created: 1 },
+      { id: 'b2', title: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Main_Page', folder: '', created: 2 }
+    ]));
+  }
+});
+
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+await page.evaluate(() => {
+  localStorage.setItem('lumen.history', JSON.stringify([
+    { id: 'h1', kind: 'search', title: 'how iframes work', url: 'https://www.google.com/search?q=how%20iframes%20work', query: 'how iframes work', at: Date.now() }
+  ]));
+});
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.waitForSelector('.lens-panel h1');
+check('home title', (await page.locator('#lens-title').textContent()) === 'Google Lens');
+check('bookmark visible', await page.getByRole('button', { name: 'Python docs' }).count() > 0);
+await page.screenshot({ path: path.join(shots, 'home-dark.png') });
+const overflow1366 = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
+check('no horizontal overflow at 1366', !overflow1366);
+await page.setViewportSize({ width: 1280, height: 800 });
+await page.screenshot({ path: path.join(shots, 'home-dark-1280.png') });
+const overflow1280 = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
+check('no horizontal overflow at 1280', !overflow1280);
+await page.setViewportSize({ width: 1366, height: 768 });
+
+await page.evaluate(() => {
+  const settings = JSON.parse(localStorage.getItem('lumen.settings'));
+  settings.theme = 'light';
+  localStorage.setItem('lumen.settings', JSON.stringify(settings));
+});
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.waitForSelector('.lens-panel');
+const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+check('light theme', theme === 'light', theme);
+await page.screenshot({ path: path.join(shots, 'home-light.png') });
+
+await page.getByRole('button', { name: 'See all' }).first().click();
+await page.waitForSelector('#bookmark-list .row');
+await page.screenshot({ path: path.join(shots, 'bookmarks-light.png') });
+
+await page.evaluate(() => {
+  const settings = JSON.parse(localStorage.getItem('lumen.settings'));
+  settings.theme = 'dark';
+  localStorage.setItem('lumen.settings', JSON.stringify(settings));
+});
+await page.reload({ waitUntil: 'domcontentloaded' });
+await page.locator('#address').fill(origin + '/fixture/ok');
+await page.locator('#address').press('Enter');
+await page.waitForSelector('iframe');
+const embeddedText = await page.frameLocator('#frame-host iframe').locator('#mark').textContent({ timeout: 8000 }).catch((err) => err.message);
+check('embed allowed page', embeddedText === 'EMBED_OK', String(embeddedText));
+const chipOk = await page.locator('#embed-chip').textContent();
+check('embed chip', chipOk === 'In this page', chipOk);
+
+await page.locator('#address').fill(origin + '/fixture/deny');
+await page.locator('#address').press('Enter');
+await page.waitForFunction(() => {
+  const chip = document.querySelector('#embed-chip');
+  return chip && /Not embeddable|Chrome tab|Checking/.test(chip.textContent || '');
+});
+await page.waitForFunction(() => {
+  const chip = document.querySelector('#embed-chip');
+  return chip && chip.textContent !== 'Checking…';
+}, null, { timeout: 10000 });
+const chipDeny = await page.locator('#embed-chip').textContent();
+const fallback = await page.locator('.fallback-card h2').textContent().catch(() => '');
+check('deny is not treated as embedded', chipDeny !== 'In this page', chipDeny + ' / ' + fallback);
+const secretCount = await page.frameLocator('#frame-host iframe').locator('#secret').count().catch(() => 0);
+check('denied body is not visible', secretCount === 0, String(secretCount));
+
+const popupPromise = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null);
+await page.locator('#address').fill('cats');
+await page.locator('#address').press('Enter');
+const popup = await popupPromise;
+check('search opens a real tab', !!popup, popup ? popup.url() : 'no popup');
+if (popup) await popup.close().catch(() => {});
+
+await page.goto(origin + '/?q=example.com', { waitUntil: 'domcontentloaded' });
+check('q= domain redirects', page.url().startsWith('https://example.com'), page.url());
+
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+await page.evaluate(() => { document.cookie = 'lumen_private=1; Path=/'; localStorage.setItem('lumen.history', '[]'); });
+await page.goto(origin + '/?q=private-query-should-not-save', { waitUntil: 'domcontentloaded' });
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+const saved = await page.evaluate(() => localStorage.getItem('lumen.history'));
+check('private query is not stored', saved === '[]' || saved === null, saved);
+
+await page.evaluate(() => { document.cookie = 'lumen_private=; Path=/; Max-Age=0'; });
+const bm = fs.readFileSync(path.join(root, 'bookmarklet/lens.js'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+await page.goto(origin + '/fixture/photo', { waitUntil: 'domcontentloaded' });
+await page.evaluate((code) => {
+  window.__opened = [];
+  window.open = (url) => { window.__opened.push(String(url)); return { close() {} }; };
+  const link = document.createElement('a');
+  link.id = 'bm';
+  link.href = 'javascript:' + code;
+  link.textContent = 'Lens';
+  document.body.appendChild(link);
+}, bm);
+await page.click('#bm');
+await page.waitForSelector('#lumen-lens-root');
+check('bookmarklet overlay', await page.locator('#lumen-lens-root').count() === 1);
+await page.locator('#lumen-lens-root button', { hasText: 'Click an image' }).click();
+await page.locator('#photo').click();
+await page.waitForFunction(() => window.__opened && window.__opened.length > 0, null, { timeout: 8000 });
+const opened = await page.evaluate(() => window.__opened);
+check('bookmarklet image uses uploadbyurl', /lens\.google\.com\/uploadbyurl\?url=/.test(opened[0] || ''), opened[0]);
+await page.locator('#lumen-lens-root button', { hasText: 'Bing' }).click();
+await page.evaluate(() => { window.__opened = []; });
+await page.locator('#photo').click();
+await page.waitForFunction(() => window.__opened && window.__opened.length > 0, null, { timeout: 8000 });
+const bingOpened = await page.evaluate(() => window.__opened);
+check('bookmarklet image uses Bing imgurl', /bing\.com\/images\/search\?view=detailv2&iss=sbi&q=imgurl:/.test(bingOpened[0] || ''), bingOpened[0]);
+
+await page.goto(origin + '/fixture/csp', { waitUntil: 'domcontentloaded' });
+await page.evaluate((code) => {
+  const link = document.createElement('a');
+  link.id = 'bm-csp';
+  link.href = 'javascript:' + code;
+  link.textContent = 'Lens';
+  document.body.appendChild(link);
+}, bm);
+await page.click('#bm-csp');
+const cspOverlay = await page.locator('#lumen-lens-root').count();
+console.log('csp bookmarklet overlay count', cspOverlay);
+
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+await page.locator('#file-input').setInputFiles({
+  name: 'tiny.png',
+  mimeType: 'image/png',
+  buffer: fs.readFileSync('/tmp/lumen-test.png')
+});
+await page.waitForFunction(() => {
+  const status = document.querySelector('#lens-status');
+  return status && /Ready|couldn't be reached/i.test(status.textContent || '');
+}, null, { timeout: 12000 });
+const lensStatus = await page.locator('#lens-status').textContent();
+console.log('lens status', lensStatus);
+if (/Ready/i.test(lensStatus || '')) {
+  const lensPopupPromise = page.waitForEvent('popup', { timeout: 20000 });
+  await page.locator('#visual-search').click();
+  const lensPopup = await lensPopupPromise;
+  await lensPopup.waitForLoadState('domcontentloaded').catch(() => {});
+  const lensUrl = lensPopup.url();
+  console.log('lens popup', lensUrl);
+  check('lens crop opens lens.google.com', /^https:\/\/lens\.google\.com\/?/.test(lensUrl) || /google\.com/.test(lensUrl), lensUrl);
+  check('lens crop does not post the upload form', !/lens\.google\.com\/upload/.test(lensUrl), lensUrl);
+  await lensPopup.close().catch(() => {});
+
+  await page.locator('#provider-bing').click();
+  await page.waitForFunction(() => /Ready/i.test((document.querySelector('#lens-status') || {}).textContent || ''), null, { timeout: 12000 });
+  const bingPopupPromise = page.waitForEvent('popup', { timeout: 20000 });
+  await page.locator('#visual-search').click();
+  const bingPopup = await bingPopupPromise;
+  await bingPopup.waitForURL(/insightsToken|bing\.com\/images/, { timeout: 15000 }).catch(() => {});
+  const bingUrl = bingPopup.url();
+  console.log('bing popup', bingUrl);
+  check('bing crop upload is accepted', /insightsToken|bcid=/.test(bingUrl), bingUrl);
+  await bingPopup.close().catch(() => {});
+} else {
+  check('lens reachable from the page', false, lensStatus);
+}
+
+await browser.close();
+server.close();
+if (failures.length) {
+  console.error('FAILURES');
+  failures.forEach((item) => console.error(' -', item));
+  process.exit(1);
+}
+console.log('browser checks passed');

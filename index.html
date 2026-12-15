@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lumen is a start page and light browser shell that runs in a Chrome tab.">
+  <meta name="robots" content="noindex">
+  <title>Lumen</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="search" type="application/opensearchdescription+xml" title="Lumen" href="opensearch.xml">
+  <script>
+    (function () {
+      var q = '';
+      try { q = new URLSearchParams(location.search).get('q') || ''; } catch (e) {}
+      if (String(q).trim()) document.documentElement.setAttribute('data-redirecting', '');
+      var theme = 'system';
+      try { theme = (JSON.parse(localStorage.getItem('lumen.settings') || '{}').theme) || 'system'; } catch (e) {}
+      var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.documentElement.style.background = dark ? '#1b1f1b' : '#e7eee3';
+    })();
+  </script>
+  <style>html[data-redirecting] body { display: none !important; }</style>
+  <script src="js/resolve.js"></script>
+  <script src="js/redirect.js"></script>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="chrome">
+      <div class="tabstrip" id="tabstrip" role="tablist" aria-label="Tabs"></div>
+      <form class="toolbar" id="address-form" role="search">
+        <div class="nav-cluster">
+          <button type="button" class="icon-btn" id="back" aria-label="Back"></button>
+          <button type="button" class="icon-btn" id="forward" aria-label="Forward"></button>
+          <button type="button" class="icon-btn" id="reload" aria-label="Reload"></button>
+        </div>
+        <div class="omnibox">
+          <input id="address" type="text" placeholder="Search or type a URL" autocomplete="off" spellcheck="false" aria-label="Address and search">
+          <span id="embed-chip" class="chip" hidden></span>
+          <button type="button" id="engine-btn" class="engine-btn" aria-haspopup="menu">Google</button>
+        </div>
+        <div class="tool-cluster">
+          <button type="button" class="icon-btn" id="star" aria-label="Bookmark this page" aria-pressed="false"></button>
+          <button type="button" class="icon-btn" id="lens-toolbar" aria-label="Capture for Lens or Bing"></button>
+          <button type="button" class="pill outline" id="private-btn" aria-pressed="false">Private</button>
+          <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings"></button>
+          <button type="button" class="text-btn" id="setup-link">Setup</button>
+        </div>
+      </form>
+      <div class="bookmarks-bar" id="bookmarks-bar" hidden></div>
+    </header>
+
+    <div class="viewport">
+      <div id="frame-host" class="frame-host" hidden></div>
+
+      <section id="view-home" class="view" aria-label="New tab">
+        <div class="home">
+          <section class="lens-panel" aria-label="Visual search">
+            <div class="provider" role="group" aria-label="Image search provider">
+              <button type="button" id="provider-lens" aria-pressed="true">Google Lens</button>
+              <button type="button" id="provider-bing" aria-pressed="false">Bing</button>
+            </div>
+            <h1 id="lens-title">Google Lens</h1>
+            <p class="lede" id="lens-lede">Capture a region of your screen, or drop an image here. Image links open Google Lens directly. A crop is copied so you can paste it on the Lens tab.</p>
+            <div id="dropzone" class="dropzone" tabindex="0">
+              <div id="drop-empty">
+                <strong id="drop-label">Drop an image, paste with Ctrl+V, or paste an image link</strong>
+                <div class="hint">Alt+L starts a capture</div>
+              </div>
+              <img id="preview" class="preview" alt="Crop preview" hidden>
+              <div id="preview-url" class="row-title" hidden></div>
+              <p id="lens-status" class="hint" role="status"></p>
+              <div class="preview-actions" id="preview-actions" hidden>
+                <button type="button" class="pill fill" id="visual-search">Search with Lens</button>
+                <button type="button" class="pill outline" id="preview-clear">Clear</button>
+              </div>
+            </div>
+            <div class="lens-actions">
+              <button type="button" class="pill fill" id="capture-btn">Capture screen</button>
+              <button type="button" class="pill outline" id="choose-file">Choose image</button>
+              <input id="file-input" type="file" accept="image/*" hidden>
+              <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Lens</a>
+            </div>
+            <div class="thumbs" id="thumbs" aria-label="Recent captures"></div>
+          </section>
+          <aside class="side">
+            <section class="list-card" aria-label="Bookmarks">
+              <div class="list-head">
+                <h2>Bookmarks</h2>
+                <button type="button" class="text-btn" id="home-add-bookmark">Add</button>
+                <button type="button" class="text-btn" data-open="bookmarks">See all</button>
+              </div>
+              <div id="home-bookmarks"></div>
+            </section>
+            <section class="list-card" aria-label="History">
+              <div class="list-head">
+                <h2>History</h2>
+                <button type="button" class="text-btn" data-open="history">See all</button>
+              </div>
+              <div id="home-history"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="view-bookmarks" class="view" hidden aria-label="Bookmarks">
+        <div class="page">
+          <div class="page-head">
+            <h2>Bookmarks</h2>
+            <div class="page-actions">
+              <button type="button" class="pill fill" id="add-bookmark">Add</button>
+              <button type="button" class="pill outline" id="import-bookmarks">Import</button>
+              <button type="button" class="pill outline" id="export-bookmarks">Export</button>
+            </div>
+          </div>
+          <div class="page-card">
+            <input id="bookmark-filter" class="filter" type="search" placeholder="Search bookmarks" aria-label="Search bookmarks">
+            <div id="bookmark-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-history" class="view" hidden aria-label="History">
+        <div class="page">
+          <div class="page-head">
+            <h2>History</h2>
+            <button type="button" class="pill outline" id="clear-history">Clear history</button>
+          </div>
+          <div class="page-card">
+            <input id="history-filter" class="filter" type="search" placeholder="Search history" aria-label="Search history">
+            <div id="history-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-setup" class="view" hidden aria-label="Setup">
+        <div class="page setup">
+          <div class="page-card" style="padding: 8px 20px 24px;">
+            <h2>Use Lumen from Chrome's address bar</h2>
+            <p>This is a site search, the same kind of shortcut as the ones in your settings screenshots. School devices often let you add one even when you cannot install apps.</p>
+            <ol>
+              <li>Open <strong>chrome://settings/searchEngines</strong></li>
+              <li>Beside <strong>Site search</strong>, click <strong>Add</strong></li>
+              <li>Name: <strong>Lumen</strong></li>
+              <li>Shortcut: <strong>lumen</strong></li>
+              <li>URL with %s in place of query: paste the line below</li>
+              <li>Click <strong>Add</strong>. In the address bar, type <strong>lumen</strong>, press Tab, then your search.</li>
+            </ol>
+            <div class="copy-row">
+              <code id="site-search-url" class="copy-url"></code>
+              <button type="button" class="pill outline" id="copy-site-search">Copy</button>
+            </div>
+            <p class="muted">A query that looks like a URL opens that site. <code>!yt</code>, <code>!b</code>, <code>!ddg</code>, and <code>!lens</code> are shortcuts. Anything else uses your chosen search engine. The redirect happens immediately, and private mode skips saving it. Paste the copied line. Chrome's automatic suggestion can be empty on the first visit, before the page's service worker is running.</p>
+
+            <h2>Lens on any website</h2>
+            <p>Drag the <strong>Lens</strong> button to Chrome's bookmarks bar. On another site, click it. Capture this tab and drag a box. Bing receives that crop through its own upload. Google Lens gets a copy on the clipboard and opens so you can paste with Ctrl+V. Or choose <strong>Click an image</strong> to send that image's address.</p>
+            <p><a id="bookmarklet-setup" class="pill outline bookmarklet" href="#" draggable="true">Lens</a></p>
+            <p class="muted">Some sites send a strict Content-Security-Policy and the bookmarklet will not run there. Chrome's own menu still might: right-click an image and look for <strong>Search image with Google Lens</strong>.</p>
+
+            <h2>What can open inside Lumen</h2>
+            <p>Lumen tries to show a page in the window below the address bar. If the site refuses (X-Frame-Options or a content-security frame rule), Lumen opens a normal Chrome tab instead. It does not proxy or rewrite the site, and it cannot get around a school filter. A site that does allow embedding can still move this tab to a new address; if that happens, use the browser Back button to return.</p>
+            <div class="try-grid" id="embed-examples"></div>
+
+            <h2>What Lumen cannot do</h2>
+            <ul>
+              <li>Block ads on other websites or in other Chrome tabs. It can only hide bookmarks and history that point at known ad networks, and strip common tracking parameters from links it opens.</li>
+              <li>Replace Chrome's private browsing. The Private button only stops Lumen from saving history and captures until you close the browser. Incognito is separate and stronger.</li>
+              <li>Reach Google Lens or Bing through any other address. If the school network blocks them, Lumen says so and stops.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="modal-bookmark" class="scrim" hidden>
+    <form class="dialog" id="bookmark-form">
+      <h2 id="bookmark-dialog-title">Add bookmark</h2>
+      <div class="field">
+        <label for="bm-title">Name</label>
+        <input id="bm-title" required autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="bm-url">URL</label>
+        <input id="bm-url" type="url" required placeholder="https://" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="bm-folder">Folder (optional)</label>
+        <input id="bm-folder" list="folder-list" autocomplete="off">
+        <datalist id="folder-list"></datalist>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="pill outline" data-close>Cancel</button>
+        <button type="submit" class="pill fill" id="bm-save">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="modal-settings" class="scrim" hidden>
+    <div class="dialog wide" role="dialog" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <div class="field">
+        <span class="segment-label">Theme</span>
+        <div class="segment" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme="system">System</button>
+          <button type="button" role="radio" data-theme="light">Light</button>
+          <button type="button" role="radio" data-theme="dark">Dark</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="segment-label">Accent</span>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div class="field">
+        <label for="bg-color">Page background color</label>
+        <input id="bg-color" type="color" value="#1b1f1b">
+        <div class="page-actions" style="margin-top:8px">
+          <button type="button" class="pill outline" id="bg-reset">Use theme background</button>
+          <label class="pill outline" for="bg-file">Background image</label>
+          <input id="bg-file" type="file" accept="image/*" hidden>
+          <button type="button" class="pill outline" id="bg-clear">Remove image</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="segment-label">Search engine</span>
+        <div class="segment" id="engine-segment" role="radiogroup" aria-label="Search engine"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="hide-ads" checked> Hide bookmarks and history that point at known ad networks</label>
+      <p class="hint">Lumen opens results in a real Chrome tab, so it cannot remove ads from Google or from other sites.</p>
+      <div class="dialog-actions">
+        <button type="button" class="pill outline" id="open-setup">Setup guide</button>
+        <button type="button" class="pill fill" data-close>Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-confirm" class="scrim" hidden>
+    <div class="dialog" role="dialog" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Clear history?</h2>
+      <p id="confirm-body">This removes searches and opened links from this browser.</p>
+      <div class="dialog-actions">
+        <button type="button" class="pill outline" data-close>Cancel</button>
+        <button type="button" class="pill fill" id="confirm-yes">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="crop" class="crop" hidden>
+    <div class="crop-bar">
+      <span>Drag a box around the part you want to search</span>
+      <div class="page-actions">
+        <button type="button" class="pill outline" id="crop-cancel">Cancel</button>
+        <button type="button" class="pill fill" id="crop-ok" disabled>Use this crop</button>
+      </div>
+    </div>
+    <div id="crop-stage" class="crop-stage"></div>
+  </div>
+
+  <div id="menu" class="menu" hidden role="menu"></div>
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script src="js/adfilter.js"></script>
+  <script src="js/bookmarks.js"></script>
+  <script src="js/embed.js"></script>
+  <script src="js/visual.js"></script>
+  <script src="js/crop.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

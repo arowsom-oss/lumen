@@ -1,0 +1,9 @@
+{
+  "name": "Lumen",
+  "short_name": "Lumen",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1b1f1b",
+  "theme_color": "#1b1f1b",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

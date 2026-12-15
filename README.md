@@ -1,3 +1,140 @@
-# New repo
+# Lumen
 
-This repo was created by a Cursor cloud agent.
+Lumen is a start page that runs inside a browser tab. It is meant for a school Chromebook, where you can open a website but cannot install a desktop app. There is no installer. Open the site, and Chrome is the browser.
+
+An Electron app (a separate Mac, Windows, and Linux program) was the first idea. A managed Chromebook cannot install that, so this site is the project. Nothing here is a proxy, a mirror, or a way around a school filter. If a site is blocked, Lumen says so and stops.
+
+## Open it
+
+On the Chromebook, open the published link in Chrome. You do not install Node, and you do not download a file.
+
+To run the same files on your own computer:
+
+1. Install [Node.js](https://nodejs.org/) only if you want the tests. Opening the site needs Python 3, which macOS and many Linux systems already have. ChromeOS can use the Linux terminal if your admin has turned it on (Settings, Advanced, Developers, Linux development environment). School admins often leave that off.
+2. In this folder, run:
+
+```bash
+python3 -m http.server 4173
+```
+
+3. Open `http://127.0.0.1:4173/`.
+
+Do not open `index.html` as a file (`file://`). Screen capture and the clipboard need a normal web address.
+
+`npm start` runs that same Python server.
+
+## Use Lumen from Chrome's address bar
+
+This is a site search, the same kind of shortcut as the ones in Chrome's settings.
+
+1. Open `chrome://settings/searchEngines`.
+2. Beside **Site search**, click **Add**.
+3. Name: `Lumen`
+4. Shortcut: `lumen`
+5. URL with %s in place of query: open Lumen, go to **Setup**, and click **Copy**.
+
+The copied value looks like this, with your real address in front:
+
+```text
+https://your-lumen-address/?q=%s
+```
+
+On your own computer, while the Python server is running, that line is:
+
+```text
+http://127.0.0.1:4173/?q=%s
+```
+
+6. Click **Add**. In the address bar, type `lumen`, press Tab, then your search or a link.
+
+What the query does:
+
+- `example.com` or `https://example.com/page` opens that site.
+- `!yt cats` opens YouTube's search. `!b` is Bing, `!ddg` is DuckDuckGo, `!g` is Google.
+- `!lens` opens Google Lens. `!lens` plus an image address opens that image in Lens.
+- Anything else searches with the engine you picked (Google, Bing, DuckDuckGo, Ecosia, or Brave).
+
+The redirect happens before the page draws. Private mode does not save that search.
+
+Chrome can also notice an OpenSearch description. On the first visit that file has no address in it, so the suggestion may be missing. After you have opened Lumen once, a service worker fills in the real address. The **Copy** button is the line to trust.
+
+## Google Lens and Bing
+
+The home page is a Lens panel. Pick **Google Lens** or **Bing**.
+
+- **Capture screen** (or Alt+L) asks Chrome to share a tab or the screen. Drag a box, then confirm.
+- You can also drop an image, choose a file, or paste with Ctrl+V. Pasting an image link uses the link instead of a copy of the file.
+- An image link opens the official page directly:
+  - Google Lens: `https://lens.google.com/uploadbyurl?url=` plus the address
+  - Bing: `https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:` plus the address
+- A crop sent to Bing is posted to Bing's own upload (`iss=sbiupload`, fields `cbir` and `imageBin`). That is Bing's normal form, not a relay.
+- A crop sent to Google Lens cannot be posted from another website. Google returns 403 when the browser sends an Origin header, which it always does for that form. Lumen copies the picture and opens `https://lens.google.com/`. That page says to drag or upload an image. Paste with Ctrl+V. A check in Chrome showed that paste starts a Lens search (`udm=26`).
+- If the check to `lens.google.com` or `www.bing.com` fails, Lumen shows "Google Lens couldn't be reached on this network" or "Bing couldn't be reached on this network" and does not open another site.
+
+Recent crops are kept on this device only (up to 8). Private mode does not keep them.
+
+Chrome already has its own command: right-click an image and look for **Search image with Google Lens**. That does not need Lumen.
+
+### Lens on other sites
+
+Drag the **Lens** button to Chrome's bookmarks bar. On another page, click it. The overlay can capture that tab, or you can click an image that has a normal `http` or `https` address.
+
+A page with a strict Content-Security-Policy (`script-src`) will not run the bookmarklet. Use Chrome's own Lens menu there.
+
+## Pages inside Lumen
+
+The tab strip, Back, Forward, and Reload move through Lumen's own views and through pages it was able to show. Some sites allow an embedded view (Wikipedia and many docs sites). Google, YouTube, Bing, and a lot of social sites do not. Those open in a normal Chrome tab. Lumen does not rewrite the other site to force it in.
+
+A site that does allow embedding can still send this tab somewhere else. Use the browser Back button to return.
+
+## Bookmarks, history, and themes
+
+Bookmarks can have a folder name. **Import** reads a Chrome bookmarks HTML file (the export from `chrome://bookmarks`). **Export** downloads one. `javascript:` links are ignored.
+
+History records searches and opened links on this device. You can search it and clear it. It is not Chrome's history.
+
+Settings has light, dark, and system theme, an accent color, a background color, and a background image. The dark theme follows the green Material look of ChromeOS settings. The light theme is the same idea on a pale green page.
+
+**Private** is a session cookie. Lumen stops saving history and crops until the browser closes. It does not delete what is already saved, and it is not Chrome Incognito. Open an Incognito window when you need that.
+
+The ad control only hides bookmarks and history whose host is a known ad network, and it strips common tracking parameters (`utm_*`, `fbclid`, `gclid`, and similar) from links Lumen opens. It cannot block ads on other sites or inside a framed page. A web page is not allowed to do that.
+
+## Keyboard
+
+- Ctrl or Cmd+T: new Lumen tab
+- Ctrl or Cmd+W: close the Lumen tab (Chrome may take this shortcut itself)
+- Ctrl or Cmd+L, or `/` when you are not typing: address bar
+- Ctrl or Cmd+R on a framed page: reload that frame
+- Alt+L: capture
+- Escape: close a crop, menu, or dialog
+
+## What this cannot do
+
+These were part of the desktop idea and do not exist here:
+
+- A separate app window, real browser tabs, or Mac and Windows installers
+- An ad blocker that sees every request (`webRequest` and a filter list)
+- A private window with its own empty storage
+- A Chrome extension (managed Chromebooks usually forbid those)
+- A proxy that fetches other websites for you
+
+## Files
+
+- `index.html`, `css/app.css`, `js/app.js` — the page
+- `js/resolve.js`, `js/redirect.js` — address bar and the `?q=` redirect
+- `js/visual.js` — the official Lens and Bing addresses
+- `js/embed.js` — which hosts usually allow or refuse an embedded view
+- `bookmarklet/lens.js` — the drag-to-bookmarks-bar script
+- `js/bookmarks.js`, `js/store.js`, `js/adfilter.js`, `js/crop.js` — data and small helpers
+- `sw.js`, `opensearch.xml` — OpenSearch address after the first visit
+
+## Tests
+
+```bash
+npm install
+npm test
+```
+
+`npm test` checks the address-bar rules, bookmark import, and the Lens and Bing URLs. It does not need a browser.
+
+`node tests/browser.mjs` opens Chrome and checks embedding, the redirect, the bookmarklet, a Lens crop (clipboard and `lens.google.com`), and a Bing crop upload. It needs Google Chrome and the `playwright-core` package from `npm install`.

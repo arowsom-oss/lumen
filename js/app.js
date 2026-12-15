@@ -1,0 +1,1606 @@
+/* Lumen's window: tab strip, address bar, and either the Lens new-tab page
+   or an iframe. If a site refuses the frame, we open a real Chrome tab.
+   There is no proxy. */
+(function () {
+  const ICONS = {
+    back: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+    forward: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+    reload: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4v5h-5"/></svg>',
+    star: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3.6l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.8 7.2 18.5l.9-5.4L4.2 9.3l5.4-.8z"/></svg>',
+    starFill: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3.6l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.8 7.2 18.5l.9-5.4L4.2 9.3l5.4-.8z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-.8L19 8.4 15.6 5 4.8 15.8z"/><path d="M13.8 6.8l3.4 3.4"/></svg>',
+    more: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></svg>',
+    lens: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4" stroke-linecap="round"/></svg>'
+  };
+
+  const SWATCHES = ['#a6d49a', '#a8c7fa', '#d0bcff', '#ffb4a8', '#ffd88a', '#9fd4c8'];
+  const frames = new Map();
+  const thumbUrls = new Map();
+  let seq = 1;
+  let maxSeq = 1;
+  let editingId = null;
+  let revealAds = false;
+  let menuOpen = false;
+  let toastTimer = 0;
+  let bgObjectUrl = '';
+
+  const state = {
+    tabs: [],
+    activeId: null,
+    settings: LumenStore.loadSettings(),
+    bookmarks: LumenStore.loadBookmarks(),
+    history: LumenResolve.readHistory(),
+    private: false,
+    lens: blankLens()
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function icon(name) {
+    const span = document.createElement('span');
+    span.className = 'ico';
+    span.innerHTML = ICONS[name] || '';
+    return span;
+  }
+
+  function blankLens() {
+    return { mode: null, blob: null, png: null, bingB64: null, previewUrl: '', imageUrl: '', reachable: null };
+  }
+
+  function toast(message) {
+    const node = $('toast');
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { node.hidden = true; }, 3200);
+  }
+
+  function active() {
+    return state.tabs.find((tab) => tab.id === state.activeId) || state.tabs[0];
+  }
+
+  function currentEntry() {
+    const tab = active();
+    if (!tab) return null;
+    return tab.stack[tab.index] || null;
+  }
+
+  function homeEntry() {
+    return { kind: 'home', title: 'New tab' };
+  }
+
+  function entryFromHash(hash) {
+    const value = hash || '';
+    if (value === '#bookmarks') return { kind: 'bookmarks', title: 'Bookmarks' };
+    if (value === '#history') return { kind: 'history', title: 'History' };
+    if (value === '#setup') return { kind: 'setup', title: 'Setup' };
+    if (value.startsWith('#go=')) {
+      const url = decodeURIComponent(value.slice(4));
+      return { kind: 'web', url, title: url, resultKind: 'link' };
+    }
+    return homeEntry();
+  }
+
+  function makeTab(entry) {
+    return {
+      id: uid(),
+      title: entry.title || 'New tab',
+      stack: [entry],
+      index: 0,
+      embed: null,
+      externalOpened: false
+    };
+  }
+
+  function snapshot() {
+    return {
+      seq,
+      maxSeq,
+      activeId: state.activeId,
+      tabs: state.tabs.map((tab) => ({
+        id: tab.id,
+        title: tab.title,
+        stack: tab.stack.map((entry) => Object.assign({}, entry)),
+        index: tab.index,
+        embed: tab.embed,
+        externalOpened: tab.externalOpened
+      }))
+    };
+  }
+
+  function hashForCurrent() {
+    const entry = currentEntry();
+    if (!entry || entry.kind === 'home') return '#home';
+    if (entry.kind === 'web') return '#go=' + encodeURIComponent(entry.url || '');
+    return '#' + entry.kind;
+  }
+
+  function commit(replace) {
+    if (!replace) {
+      seq += 1;
+      maxSeq = seq;
+    }
+    const snap = snapshot();
+    const hash = hashForCurrent();
+    if (replace) history.replaceState(snap, '', hash);
+    else history.pushState(snap, '', hash);
+  }
+
+  function restore(snap) {
+    state.tabs = (snap.tabs || []).map((tab) => ({
+      id: tab.id,
+      title: tab.title,
+      stack: (tab.stack || []).map((entry) => Object.assign({}, entry)),
+      index: tab.index || 0,
+      embed: tab.embed || null,
+      externalOpened: !!tab.externalOpened
+    }));
+    if (!state.tabs.length) state.tabs = [makeTab(homeEntry())];
+    state.activeId = state.tabs.some((tab) => tab.id === snap.activeId) ? snap.activeId : state.tabs[0].id;
+    seq = snap.seq || 1;
+    maxSeq = Math.max(maxSeq, snap.maxSeq || seq);
+    const entry = currentEntry();
+    if (entry && entry.kind === 'web') prepareEmbed(active(), entry, false);
+  }
+
+  function navigate(entry, opts) {
+    opts = opts || {};
+    const tab = active();
+    if (opts.replace) tab.stack[tab.index] = entry;
+    else {
+      tab.stack = tab.stack.slice(0, tab.index + 1);
+      tab.stack.push(entry);
+      tab.index = tab.stack.length - 1;
+    }
+    tab.title = entry.title || 'Lumen';
+    tab.externalOpened = false;
+    if (!opts.skipRemember && !state.private && entry.kind === 'web' && entry.url) {
+      try {
+        LumenResolve.remember({
+          kind: entry.resultKind || 'link',
+          title: entry.title,
+          url: entry.url,
+          query: entry.query || entry.title
+        });
+        state.history = LumenResolve.readHistory();
+      } catch (err) {
+        toast('Lumen could not save that to history.');
+      }
+    }
+    prepareEmbed(tab, entry, !!opts.userGesture);
+    render();
+    commit(!!opts.replace);
+  }
+
+  function newTab() {
+    const tab = makeTab(homeEntry());
+    state.tabs.push(tab);
+    state.activeId = tab.id;
+    render();
+    commit(false);
+    $('address').focus();
+  }
+
+  function switchTab(id) {
+    if (state.activeId === id) return;
+    state.activeId = id;
+    const entry = currentEntry();
+    if (entry && entry.kind === 'web' && !frames.has(id)) prepareEmbed(active(), entry, false);
+    render();
+    commit(false);
+  }
+
+  function closeTab(tab) {
+    if (state.tabs.length === 1) {
+      navigate(homeEntry(), { replace: true, skipRemember: true });
+      return;
+    }
+    const index = state.tabs.findIndex((item) => item.id === tab.id);
+    state.tabs.splice(index, 1);
+    const rec = frames.get(tab.id);
+    if (rec) {
+      rec.slot.remove();
+      frames.delete(tab.id);
+    }
+    if (state.activeId === tab.id) {
+      state.activeId = state.tabs[Math.max(0, index - 1)].id;
+    }
+    render();
+    commit(false);
+  }
+
+  function openExternal(url) {
+    const opened = window.open(url, '_blank');
+    if (opened) opened.opener = null;
+    return !!opened;
+  }
+
+  function prepareEmbed(tab, entry, userGesture) {
+    if (!entry || entry.kind !== 'web' || !entry.url) {
+      tab.embed = null;
+      return;
+    }
+    const hint = LumenEmbed.hint(entry.url);
+    if (hint === 'blocked') {
+      tab.embed = 'external';
+      tab.externalOpened = userGesture ? openExternal(entry.url) : false;
+      const rec = ensureFrame(tab);
+      rec.iframe.classList.add('dimmed');
+      rec.iframe.removeAttribute('src');
+      fillFallback(rec, entry.url, tab, true);
+      return;
+    }
+    tab.embed = 'loading';
+    watchFrame(tab, entry.url);
+  }
+
+  function ensureFrame(tab) {
+    let rec = frames.get(tab.id);
+    if (rec) return rec;
+    const slot = document.createElement('div');
+    slot.className = 'web-slot';
+    const iframe = document.createElement('iframe');
+    iframe.title = 'Web page';
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    // No sandbox attribute. With sandbox, Chrome's blocked-frame document is an
+    // opaque origin, so a SecurityError looks the same as a successful
+    // cross-origin page and we can no longer tell them apart. A site that
+    // allows embedding can still navigate this tab; Setup mentions that.
+    const fallback = document.createElement('div');
+    fallback.className = 'fallback';
+    fallback.hidden = true;
+    slot.append(iframe, fallback);
+    $('frame-host').appendChild(slot);
+    rec = { slot, iframe, fallback, loaded: false, token: 0 };
+    frames.set(tab.id, rec);
+    return rec;
+  }
+
+  function watchFrame(tab, url) {
+    const rec = ensureFrame(tab);
+    rec.token += 1;
+    const token = rec.token;
+    rec.loaded = false;
+    rec.fallback.hidden = true;
+    rec.iframe.classList.remove('dimmed');
+    const already = rec.iframe.getAttribute('src');
+    if (already && already === url) {
+      try { rec.iframe.contentWindow.location.reload(); } catch (err) { rec.iframe.src = url; }
+    } else {
+      rec.iframe.src = url;
+    }
+    const started = Date.now();
+    const finish = (result) => {
+      if (rec.token !== token) return;
+      if (!state.tabs.some((item) => item.id === tab.id)) return;
+      if (result === 'embedded') {
+        tab.embed = 'embedded';
+        rec.fallback.hidden = true;
+        rec.iframe.classList.remove('dimmed');
+      } else {
+        tab.embed = 'refused';
+        rec.iframe.classList.add('dimmed');
+        fillFallback(rec, url, tab, false);
+      }
+      if (active() && active().id === tab.id) updateChrome();
+    };
+    const check = () => {
+      if (rec.token !== token) return;
+      const status = LumenEmbed.classifyFrame(rec.iframe, rec.loaded, location.origin);
+      if (status === 'embedded') finish('embedded');
+      else if (status === 'refused') finish('refused');
+    };
+    rec.iframe.onload = () => {
+      if (rec.token !== token) return;
+      const src = rec.iframe.getAttribute('src') || '';
+      if (!src || src === 'about:blank') return;
+      rec.loaded = true;
+      check();
+    };
+    const timer = setInterval(() => {
+      if (rec.token !== token) {
+        clearInterval(timer);
+        return;
+      }
+      check();
+      if (tab.embed === 'embedded' || tab.embed === 'refused') clearInterval(timer);
+      else if (Date.now() - started > 8000) {
+        clearInterval(timer);
+        finish('timeout');
+      }
+    }, 250);
+  }
+
+  function fillFallback(rec, url, tab, knownBlocked) {
+    rec.fallback.hidden = false;
+    rec.fallback.replaceChildren();
+    const card = document.createElement('div');
+    card.className = 'fallback-card';
+    const heading = document.createElement('h2');
+    heading.textContent = knownBlocked ? 'Opened in a Chrome tab' : 'This site can’t be shown inside Lumen';
+    const copy = document.createElement('p');
+    const host = LumenEmbed.hostOf(url) || url;
+    copy.textContent = knownBlocked
+      ? host + ' does not allow embedding. Lumen asked Chrome to open it in a new tab.'
+      : host + ' refused the embedded view (or never finished loading). Lumen does not proxy or rewrite sites.';
+    if (knownBlocked && !tab.externalOpened) {
+      copy.textContent = host + ' does not allow embedding. Chrome blocked the new tab. Use the button to open it.';
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pill fill';
+    button.textContent = 'Open in Chrome tab';
+    button.addEventListener('click', () => {
+      tab.externalOpened = openExternal(url);
+      tab.embed = 'external';
+      if (!tab.externalOpened) toast('Allow pop-ups for Lumen, then try again.');
+      else copy.textContent = 'Opened in a Chrome tab.';
+      updateChrome();
+    });
+    card.append(heading, copy, button);
+    rec.fallback.appendChild(card);
+  }
+
+  function reloadTab() {
+    const entry = currentEntry();
+    const tab = active();
+    if (!entry || entry.kind !== 'web') {
+      location.reload();
+      return;
+    }
+    prepareEmbed(tab, entry, true);
+    render();
+  }
+
+  function render() {
+    const entry = currentEntry();
+    const kind = entry ? entry.kind : 'home';
+    $('frame-host').hidden = kind !== 'web';
+    $('view-home').hidden = kind !== 'home';
+    $('view-bookmarks').hidden = kind !== 'bookmarks';
+    $('view-history').hidden = kind !== 'history';
+    $('view-setup').hidden = kind !== 'setup';
+    frames.forEach((rec, id) => {
+      rec.slot.hidden = kind !== 'web' || id !== state.activeId;
+    });
+    const view = $('view-' + (kind === 'web' ? 'home' : kind));
+    document.querySelectorAll('.view').forEach((node) => node.classList.remove('is-entering'));
+    if (view && kind !== 'web') {
+      void view.offsetWidth;
+      view.classList.add('is-entering');
+    }
+    renderTabs();
+    updateChrome();
+    renderBookmarksBar();
+    renderHomeLists();
+    if (kind === 'bookmarks') renderBookmarkPage();
+    if (kind === 'history') renderHistoryPage();
+    if (kind === 'setup') renderSetup();
+    document.title = (active().title || 'Lumen') + ' — Lumen';
+  }
+
+  function renderTabs() {
+    const strip = $('tabstrip');
+    strip.replaceChildren();
+    state.tabs.forEach((tab) => {
+      const node = document.createElement('div');
+      node.className = 'tab' + (tab.id === state.activeId ? ' active' : '');
+      node.setAttribute('role', 'tab');
+      node.tabIndex = 0;
+      node.setAttribute('aria-selected', tab.id === state.activeId ? 'true' : 'false');
+      const label = document.createElement('span');
+      label.className = 'tab-title';
+      label.textContent = tab.title || 'New tab';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'tab-close';
+      close.setAttribute('aria-label', 'Close ' + (tab.title || 'tab'));
+      close.append(icon('close'));
+      close.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeTab(tab);
+      });
+      node.append(label, close);
+      node.addEventListener('click', () => switchTab(tab.id));
+      node.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          switchTab(tab.id);
+        }
+      });
+      strip.appendChild(node);
+    });
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'tab-add';
+    add.setAttribute('aria-label', 'New tab');
+    add.append(icon('plus'));
+    add.addEventListener('click', newTab);
+    strip.appendChild(add);
+  }
+
+  function updateChrome() {
+    const entry = currentEntry();
+    $('back').disabled = seq <= 1;
+    $('forward').disabled = seq >= maxSeq;
+    const address = $('address');
+    if (document.activeElement !== address) {
+      address.value = entry && entry.kind === 'web' ? entry.url : '';
+    }
+    const chip = $('embed-chip');
+    const tab = active();
+    if (entry && entry.kind === 'web') {
+      chip.hidden = false;
+      if (tab.embed === 'embedded') chip.textContent = 'In this page';
+      else if (tab.embed === 'external') chip.textContent = tab.externalOpened ? 'Chrome tab' : 'Needs a Chrome tab';
+      else if (tab.embed === 'refused') chip.textContent = 'Not embeddable';
+      else chip.textContent = 'Checking…';
+    } else chip.hidden = true;
+    const bookmarked = !!(entry && entry.kind === 'web' && state.bookmarks.some((item) => item.url === entry.url));
+    $('star').setAttribute('aria-pressed', bookmarked ? 'true' : 'false');
+    $('star').replaceChildren(icon(bookmarked ? 'starFill' : 'star'));
+    $('star').disabled = !(entry && entry.kind === 'web');
+    const engine = LumenResolve.engineById(state.settings.engine);
+    $('engine-btn').textContent = engine.name;
+    $('private-btn').classList.toggle('private-on', state.private);
+    $('private-btn').setAttribute('aria-pressed', state.private ? 'true' : 'false');
+    $('private-btn').textContent = state.private ? 'Private on' : 'Private';
+    const lede = $('lens-lede');
+    if (lede) lede.textContent = ledeText();
+  }
+
+  function ledeText() {
+    if (state.private) {
+      return 'Private is on. Lumen will not save history or captures until you turn it off or close the browser.';
+    }
+    if (state.settings.provider === 'bing') {
+      return 'Capture a region or drop an image. Crops go through Bing’s own upload. Image links open Bing visual search.';
+    }
+    return 'Capture a region or drop an image. Image links open Google Lens directly. A crop is copied so you can paste it on the Lens tab.';
+  }
+
+  function filteredItems(items, query) {
+    const q = (query || '').trim().toLowerCase();
+    const hidden = [];
+    const shown = [];
+    items.forEach((item) => {
+      const hay = ((item.title || '') + ' ' + (item.url || '') + ' ' + (item.query || '') + ' ' + (item.folder || '')).toLowerCase();
+      if (q && !hay.includes(q)) return;
+      if (!revealAds && state.settings.hideAdLinks && LumenAds.isAdUrl(item.url)) hidden.push(item);
+      else shown.push(item);
+    });
+    return { shown, hidden };
+  }
+
+  function row(item, handlers) {
+    const line = document.createElement('div');
+    line.className = 'row';
+    line.style.setProperty('--i', String(Math.min(handlers.index || 0, 10)));
+    const avatar = document.createElement('span');
+    avatar.className = 'avatar';
+    avatar.textContent = (item.title || item.url || '?').trim().charAt(0).toUpperCase() || '?';
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'row-main';
+    const title = document.createElement('span');
+    title.className = 'row-title';
+    title.textContent = item.title || item.url;
+    const sub = document.createElement('span');
+    sub.className = 'row-sub';
+    sub.textContent = item.subtitle || item.url || '';
+    main.append(title, sub);
+    main.addEventListener('click', () => handlers.open(item));
+    line.append(avatar, main);
+    if (handlers.edit) {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'icon-btn';
+      edit.setAttribute('aria-label', 'Edit');
+      edit.append(icon('pencil'));
+      edit.addEventListener('click', () => handlers.edit(item));
+      line.appendChild(edit);
+    }
+    if (handlers.menu) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'icon-btn';
+      more.setAttribute('aria-label', 'More');
+      more.append(icon('more'));
+      more.addEventListener('click', (event) => {
+        const rect = more.getBoundingClientRect();
+        openMenu(rect.left, rect.bottom + 4, handlers.menu(item));
+        event.stopPropagation();
+      });
+      line.appendChild(more);
+    }
+    return line;
+  }
+
+  function adNote(hidden, host) {
+    if (!hidden.length) return null;
+    const note = document.createElement('div');
+    note.className = 'ad-note';
+    note.textContent = hidden.length + ' ad-network link' + (hidden.length === 1 ? '' : 's') + ' hidden. ';
+    const show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'text-btn';
+    show.textContent = 'Show';
+    show.addEventListener('click', () => {
+      revealAds = true;
+      render();
+    });
+    note.appendChild(show);
+    return note;
+  }
+
+  function openItem(item) {
+    navigate({
+      kind: 'web',
+      url: LumenResolve.stripTrackers(item.url),
+      title: item.title || item.url,
+      query: item.query || item.title || '',
+      resultKind: item.kind || 'link'
+    }, { userGesture: true });
+  }
+
+  function renderHomeLists() {
+    const bookmarks = filteredItems(state.bookmarks.slice(0, 8), '');
+    const history = filteredItems(state.history.slice(0, 8), '');
+    const bHost = $('home-bookmarks');
+    const hHost = $('home-history');
+    bHost.replaceChildren();
+    hHost.replaceChildren();
+    if (!bookmarks.shown.length) bHost.appendChild(emptyNode('No bookmarks yet.'));
+    bookmarks.shown.forEach((item, index) => bHost.appendChild(row(item, { index, open: openItem })));
+    if (!history.shown.length) {
+      hHost.appendChild(emptyNode(state.private ? 'Private mode is not saving history.' : 'Searches and opened links show up here.'));
+    }
+    history.shown.forEach((item, index) => {
+      hHost.appendChild(row(Object.assign({}, item, { subtitle: item.url }), { index, open: openItem }));
+    });
+  }
+
+  function emptyNode(text) {
+    const node = document.createElement('div');
+    node.className = 'empty';
+    node.textContent = text;
+    return node;
+  }
+
+  function renderBookmarksBar() {
+    const bar = $('bookmarks-bar');
+    const items = state.bookmarks.filter((item) => !state.settings.hideAdLinks || !LumenAds.isAdUrl(item.url)).slice(0, 20);
+    bar.hidden = items.length === 0;
+    bar.replaceChildren();
+    items.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'bookmark-chip';
+      button.textContent = item.title || item.url;
+      button.title = (item.folder ? item.folder + ' — ' : '') + item.url;
+      button.addEventListener('click', () => openItem(item));
+      bar.appendChild(button);
+    });
+  }
+
+  function renderBookmarkPage() {
+    const host = $('bookmark-list');
+    const { shown, hidden } = filteredItems(state.bookmarks, $('bookmark-filter').value);
+    host.replaceChildren();
+    if (!shown.length) host.appendChild(emptyNode('No bookmarks match.'));
+    const groups = new Map();
+    shown.forEach((item) => {
+      const key = item.folder || '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    let index = 0;
+    groups.forEach((items, folder) => {
+      if (folder) {
+        const label = document.createElement('div');
+        label.className = 'group-label';
+        label.textContent = folder;
+        host.appendChild(label);
+      }
+      items.forEach((item) => {
+        host.appendChild(row(item, {
+          index: index++,
+          open: openItem,
+          edit: (entry) => openBookmarkDialog(entry),
+          menu: (entry) => [
+            { label: 'Open', run: () => openItem(entry) },
+            { label: 'Edit', run: () => openBookmarkDialog(entry) },
+            { label: 'Delete', run: () => deleteBookmark(entry.id) }
+          ]
+        }));
+      });
+    });
+    const note = adNote(hidden);
+    if (note) host.appendChild(note);
+  }
+
+  function dayLabel(time) {
+    const date = new Date(time);
+    const today = new Date();
+    const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const start = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    if (start === startToday) return 'Today';
+    if (start === startToday - 86400000) return 'Yesterday';
+    return 'Earlier';
+  }
+
+  function renderHistoryPage() {
+    const host = $('history-list');
+    const { shown, hidden } = filteredItems(state.history, $('history-filter').value);
+    host.replaceChildren();
+    if (state.private) host.appendChild(emptyNode('Private is on, so new searches are not saved. Older history is still listed below.'));
+    if (!shown.length) host.appendChild(emptyNode('No history yet.'));
+    let last = '';
+    shown.forEach((item, index) => {
+      const group = dayLabel(item.at || 0);
+      if (group !== last) {
+        last = group;
+        const label = document.createElement('div');
+        label.className = 'group-label';
+        label.textContent = group;
+        host.appendChild(label);
+      }
+      const when = item.at ? new Date(item.at).toLocaleString() : '';
+      host.appendChild(row(Object.assign({}, item, { subtitle: when + (item.url ? ' · ' + item.url : '') }), {
+        index,
+        open: openItem,
+        menu: (entry) => [
+          { label: 'Open', run: () => openItem(entry) },
+          { label: 'Remove', run: () => removeHistory(entry.id) }
+        ]
+      }));
+    });
+    const note = adNote(hidden);
+    if (note) host.appendChild(note);
+  }
+
+  function renderSetup() {
+    $('site-search-url').textContent = siteSearchUrl();
+    const host = $('embed-examples');
+    host.replaceChildren();
+    LumenEmbed.EMBEDDABLE.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pill outline';
+      button.textContent = item.name;
+      button.addEventListener('click', () => {
+        navigate({ kind: 'web', url: item.url, title: item.name, resultKind: 'link' }, { userGesture: true });
+      });
+      host.appendChild(button);
+    });
+  }
+
+  function siteSearchUrl() {
+    const url = new URL(location.href);
+    let path = url.pathname.replace(/index\.html$/, '');
+    if (!path.endsWith('/')) path += '/';
+    return url.origin + path + '?q=%s';
+  }
+
+  function saveBookmarks() {
+    try { LumenStore.saveBookmarks(state.bookmarks); }
+    catch (err) { toast('Could not save bookmarks. Storage may be full.'); }
+  }
+
+  function openBookmarkDialog(entry) {
+    editingId = entry ? entry.id : null;
+    $('bookmark-dialog-title').textContent = entry ? 'Edit bookmark' : 'Add bookmark';
+    $('bm-title').value = entry ? entry.title : '';
+    $('bm-url').value = entry ? entry.url : (currentEntry() && currentEntry().kind === 'web' ? currentEntry().url : '');
+    $('bm-folder').value = entry ? (entry.folder || '') : '';
+    const list = $('folder-list');
+    list.replaceChildren();
+    const names = new Set(state.bookmarks.map((item) => item.folder).filter(Boolean));
+    names.forEach((name) => {
+      const option = document.createElement('option');
+      option.value = name;
+      list.appendChild(option);
+    });
+    $('modal-bookmark').hidden = false;
+    $('bm-title').focus();
+  }
+
+  function deleteBookmark(id) {
+    state.bookmarks = state.bookmarks.filter((item) => item.id !== id);
+    saveBookmarks();
+    render();
+  }
+
+  function removeHistory(id) {
+    state.history = state.history.filter((item) => item.id !== id);
+    localStorage.setItem(LumenResolve.HISTORY_KEY, JSON.stringify(state.history));
+    render();
+  }
+
+  function openMenu(x, y, items) {
+    const menu = $('menu');
+    menu.replaceChildren();
+    items.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = item.label;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeMenu();
+        item.run();
+      });
+      menu.appendChild(button);
+    });
+    menu.hidden = false;
+    menuOpen = true;
+    const width = 200;
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 180)) + 'px';
+  }
+
+  function closeMenu() {
+    $('menu').hidden = true;
+    menuOpen = false;
+  }
+
+  function closeScrims() {
+    document.querySelectorAll('.scrim').forEach((node) => { node.hidden = true; });
+  }
+
+  function luminance(hex) {
+    const raw = hex.replace('#', '');
+    const num = parseInt(raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw, 16);
+    const channels = [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255].map((v) =>
+      v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  function mix(a, b, t) {
+    const parse = (hex) => {
+      const raw = hex.replace('#', '');
+      const num = parseInt(raw, 16);
+      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+    };
+    const pa = parse(a);
+    const pb = parse(b);
+    return '#' + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  }
+
+  function isDarkTheme() {
+    return document.documentElement.dataset.theme !== 'light';
+  }
+
+  function applyAccent(hex) {
+    const color = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#a6d49a';
+    const lum = luminance(color);
+    const dark = isDarkTheme();
+    const text = dark ? (lum > 0.42 ? color : mix(color, '#ffffff', 0.55)) : (lum < 0.35 ? color : mix(color, '#0e2a12', 0.62));
+    const fill = dark ? text : (lum > 0.45 ? color : mix(color, '#ffffff', 0.35));
+    const ink = luminance(fill) > 0.62 ? '#10210f' : '#f4f6f1';
+    const style = document.documentElement.style;
+    style.setProperty('--accent', text);
+    style.setProperty('--accent-fill', fill);
+    style.setProperty('--accent-ink', ink);
+  }
+
+  function applyTheme() {
+    const choice = state.settings.theme || 'system';
+    const dark = choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    if (state.settings.bgColor) document.documentElement.style.setProperty('--bg', state.settings.bgColor);
+    else document.documentElement.style.removeProperty('--bg');
+    applyAccent(state.settings.accent || '#a6d49a');
+    document.querySelectorAll('[data-theme]').forEach((button) => {
+      if (button.dataset.theme) button.setAttribute('aria-checked', button.dataset.theme === choice ? 'true' : 'false');
+    });
+  }
+
+  function saveSettings() {
+    LumenStore.saveSettings(state.settings);
+    applyTheme();
+    updateProviderUi();
+    render();
+  }
+
+  function updateProviderUi() {
+    const provider = state.settings.provider === 'bing' ? 'bing' : 'lens';
+    $('provider-lens').setAttribute('aria-pressed', provider === 'lens' ? 'true' : 'false');
+    $('provider-bing').setAttribute('aria-pressed', provider === 'bing' ? 'true' : 'false');
+    $('lens-title').textContent = provider === 'bing' ? 'Bing visual search' : 'Google Lens';
+    $('visual-search').textContent = provider === 'bing' ? 'Search with Bing' : 'Search with Lens';
+    $('lens-lede').textContent = ledeText();
+  }
+
+  function readyMessage() {
+    if (state.lens.mode === 'url') return 'This sends the image address, not a copy of the file.';
+    if (state.settings.provider === 'bing') return 'Ready to search.';
+    return 'Ready. Search copies the picture and opens Google Lens — paste it there with Ctrl+V.';
+  }
+
+  function visualReady() {
+    if (state.lens.reachable !== true) return false;
+    if (state.lens.mode === 'url') return !!state.lens.imageUrl;
+    if (state.lens.mode !== 'file') return false;
+    if (state.settings.provider === 'bing') return !!state.lens.bingB64;
+    return !!state.lens.png;
+  }
+
+  function setLensStatus(text) {
+    $('lens-status').textContent = text || '';
+  }
+
+  function showPreview() {
+    const has = state.lens.mode === 'file' || state.lens.mode === 'url';
+    $('drop-empty').hidden = has;
+    $('preview').hidden = state.lens.mode !== 'file';
+    if (state.lens.mode === 'file' && state.lens.previewUrl) $('preview').src = state.lens.previewUrl;
+    $('preview-url').hidden = state.lens.mode !== 'url';
+    $('preview-url').textContent = state.lens.imageUrl || '';
+    $('preview-actions').hidden = !has;
+    $('visual-search').disabled = !visualReady();
+  }
+
+  function clearPreview() {
+    if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
+    state.lens = blankLens();
+    showPreview();
+    setLensStatus('');
+  }
+
+  async function blobToBase64(blob) {
+    const data = await blob.arrayBuffer();
+    let binary = '';
+    const bytes = new Uint8Array(data);
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function recompress(blob) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((jpeg) => resolve(jpeg || blob), 'image/jpeg', 0.86);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(blob); };
+      img.src = url;
+    });
+  }
+
+  function toPng(blob) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || 1;
+        canvas.height = img.naturalHeight || 1;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((png) => resolve(png), 'image/png');
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  function checkReachable(provider) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    return fetch(LumenVisual.reachUrl(provider), { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal })
+      .then(() => true, () => false)
+      .finally(() => clearTimeout(timer));
+  }
+
+  function refreshReachability() {
+    const provider = state.settings.provider === 'bing' ? 'bing' : 'lens';
+    if (!state.lens.mode) return;
+    state.lens.reachable = null;
+    showPreview();
+    setLensStatus('Checking…');
+    checkReachable(provider).then((ok) => {
+      if ((state.settings.provider === 'bing' ? 'bing' : 'lens') !== provider) return;
+      state.lens.reachable = ok;
+      setLensStatus(ok ? readyMessage() : LumenVisual.unreachableMessage(provider));
+      showPreview();
+    });
+  }
+
+  async function setFilePreview(blob) {
+    const jpeg = await recompress(blob);
+    if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
+    state.lens.mode = 'file';
+    state.lens.blob = jpeg;
+    state.lens.png = await toPng(jpeg);
+    state.lens.imageUrl = '';
+    state.lens.bingB64 = await blobToBase64(jpeg);
+    state.lens.previewUrl = URL.createObjectURL(jpeg);
+    state.lens.reachable = null;
+    showPreview();
+    setLensStatus('Checking…');
+    state.lens.reachable = await checkReachable(state.settings.provider);
+    if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage(state.settings.provider));
+    else if (!state.lens.png && state.settings.provider !== 'bing') setLensStatus('Could not prepare that image.');
+    else setLensStatus(readyMessage());
+    showPreview();
+  }
+
+  async function setUrlPreview(url) {
+    let parsed;
+    try { parsed = new URL(url); } catch (e) { toast('That is not a web address.'); return; }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      toast('Image links need to start with http or https.');
+      return;
+    }
+    if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
+    state.lens = blankLens();
+    state.lens.mode = 'url';
+    state.lens.imageUrl = parsed.href;
+    showPreview();
+    setLensStatus('Checking…');
+    state.lens.reachable = await checkReachable(state.settings.provider);
+    if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage(state.settings.provider));
+    else setLensStatus(readyMessage());
+    showPreview();
+  }
+
+  function submitVisual() {
+    const provider = state.settings.provider === 'bing' ? 'bing' : 'lens';
+    if (state.lens.reachable === false) {
+      setLensStatus(LumenVisual.unreachableMessage(provider));
+      return;
+    }
+    if (state.lens.mode === 'url' && state.lens.imageUrl) {
+      const url = LumenVisual.destinationForImage(provider, state.lens.imageUrl);
+      if (!openExternal(url)) toast('Allow pop-ups for Lumen, then try again.');
+      rememberVisual(url, state.lens.imageUrl);
+      return;
+    }
+    if (!state.lens.blob) return;
+    if (provider === 'bing') {
+      if (!state.lens.bingB64) return;
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = LumenVisual.BING_UPLOAD;
+      form.enctype = 'multipart/form-data';
+      form.target = '_blank';
+      form.style.display = 'none';
+      const cbir = document.createElement('input');
+      cbir.name = 'cbir';
+      cbir.value = 'sbi';
+      const bin = document.createElement('input');
+      bin.name = 'imageBin';
+      bin.value = state.lens.bingB64;
+      form.append(cbir, bin);
+      document.body.appendChild(form);
+      form.submit();
+      form.remove();
+      setLensStatus('Opened Bing visual search.');
+    } else {
+      if (!state.lens.png) return;
+      try {
+        const pending = navigator.clipboard.write([
+          new ClipboardItem({ 'image/png': state.lens.png })
+        ]);
+        pending.then(() => {
+          setLensStatus('Copied. On the Google Lens tab, paste with Ctrl+V.');
+        }, () => {
+          setLensStatus('Google Lens is open. The copy was blocked — save the picture and drop it there.');
+        });
+      } catch (err) {
+        setLensStatus('Google Lens is open. This browser blocked the copy — save the picture and drop it there.');
+      }
+      if (!openExternal(LumenVisual.LENS_HOME)) toast('Allow pop-ups for Lumen, then try again.');
+    }
+    const home = provider === 'bing' ? LumenVisual.BING_HOME : LumenVisual.LENS_HOME;
+    rememberVisual(home, provider === 'bing' ? 'Bing visual search' : 'Google Lens');
+    if (!state.private && state.lens.blob) {
+      LumenStore.saveCapture({
+        id: uid(),
+        provider,
+        created: Date.now(),
+        blob: state.lens.blob
+      }).then(loadThumbs).catch(() => {});
+    }
+  }
+
+  function rememberVisual(url, title) {
+    if (state.private) return;
+    try {
+      LumenResolve.remember({
+        kind: state.settings.provider === 'bing' ? 'bing' : 'lens',
+        title: title || 'Visual search',
+        url,
+        query: title || ''
+      });
+      state.history = LumenResolve.readHistory();
+      renderHomeLists();
+    } catch (err) {}
+  }
+
+  async function loadThumbs() {
+    const host = $('thumbs');
+    host.replaceChildren();
+    if (state.private) return;
+    let items = [];
+    try { items = await LumenStore.listCaptures(); } catch (err) { return; }
+    items.forEach((item) => {
+      if (!item.blob) return;
+      if (thumbUrls.has(item.id)) URL.revokeObjectURL(thumbUrls.get(item.id));
+      const url = URL.createObjectURL(item.blob);
+      thumbUrls.set(item.id, url);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = 'Use this capture again';
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '';
+      button.appendChild(img);
+      button.addEventListener('click', () => setFilePreview(item.blob));
+      host.appendChild(button);
+    });
+  }
+
+  function openCropper(bitmapUrl, imageW, imageH) {
+    const crop = $('crop');
+    const stage = $('crop-stage');
+    crop.hidden = false;
+    stage.replaceChildren();
+    const img = document.createElement('img');
+    img.src = bitmapUrl;
+    img.alt = '';
+    img.draggable = false;
+    const box = document.createElement('div');
+    box.className = 'crop-box';
+    box.hidden = true;
+    ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach((name) => {
+      const handle = document.createElement('div');
+      handle.className = 'handle ' + name;
+      handle.dataset.handle = name;
+      box.appendChild(handle);
+    });
+    stage.append(img, box);
+    const ac = new AbortController();
+    let display = LumenCrop.containRect(stage.clientWidth, stage.clientHeight, imageW, imageH);
+    let sel = null;
+    let drag = null;
+    const place = () => {
+      box.hidden = !sel;
+      if (!sel) return;
+      box.style.left = sel.x + 'px';
+      box.style.top = sel.y + 'px';
+      box.style.width = sel.w + 'px';
+      box.style.height = sel.h + 'px';
+      $('crop-ok').disabled = !(sel.w > 12 && sel.h > 12);
+    };
+    const layout = () => {
+      display = LumenCrop.containRect(stage.clientWidth, stage.clientHeight, imageW, imageH);
+      img.style.left = display.x + 'px';
+      img.style.top = display.y + 'px';
+      img.style.width = display.w + 'px';
+      img.style.height = display.h + 'px';
+      place();
+    };
+    const point = (event) => {
+      const rect = stage.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+    const resized = (orig, type, dx, dy) => {
+      let x = orig.x, y = orig.y, w = orig.w, h = orig.h;
+      if (type.includes('w')) { x = orig.x + dx; w = orig.w - dx; }
+      if (type.includes('e')) w = orig.w + dx;
+      if (type.includes('n')) { y = orig.y + dy; h = orig.h - dy; }
+      if (type.includes('s')) h = orig.h + dy;
+      if (w < 0) { x += w; w = -w; }
+      if (h < 0) { y += h; h = -h; }
+      return { x, y, w, h };
+    };
+    stage.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('.crop-bar')) return;
+      const handle = event.target.dataset ? event.target.dataset.handle : '';
+      const p = point(event);
+      if (handle && sel) drag = { type: handle, start: p, orig: Object.assign({}, sel) };
+      else if (event.target !== stage && event.target !== img && box.contains(event.target) && sel) {
+        drag = { type: 'move', start: p, orig: Object.assign({}, sel) };
+      } else {
+        drag = { type: 'new', start: p };
+        sel = { x: p.x, y: p.y, w: 0, h: 0 };
+      }
+      stage.setPointerCapture(event.pointerId);
+      place();
+    }, { signal: ac.signal });
+    stage.addEventListener('pointermove', (event) => {
+      if (!drag) return;
+      const p = point(event);
+      const dx = p.x - drag.start.x;
+      const dy = p.y - drag.start.y;
+      if (drag.type === 'new') {
+        sel = {
+          x: Math.min(drag.start.x, p.x),
+          y: Math.min(drag.start.y, p.y),
+          w: Math.abs(p.x - drag.start.x),
+          h: Math.abs(p.y - drag.start.y)
+        };
+      } else if (drag.type === 'move') {
+        sel = { x: drag.orig.x + dx, y: drag.orig.y + dy, w: drag.orig.w, h: drag.orig.h };
+      } else sel = resized(drag.orig, drag.type, dx, dy);
+      place();
+    }, { signal: ac.signal });
+    stage.addEventListener('pointerup', () => { drag = null; }, { signal: ac.signal });
+    window.addEventListener('resize', layout, { signal: ac.signal });
+    layout();
+    return new Promise((resolve) => {
+      const finish = (value) => {
+        ac.abort();
+        crop.hidden = true;
+        stage.replaceChildren();
+        $('crop-ok').disabled = true;
+        resolve(value);
+      };
+      $('crop-cancel').onclick = () => finish(null);
+      $('crop-ok').onclick = () => finish(LumenCrop.selectionToPixels(sel, display, imageW, imageH));
+    });
+  }
+
+  async function cropToBlob(bitmapUrl, pixels) {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = bitmapUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = pixels.w;
+    canvas.height = pixels.h;
+    canvas.getContext('2d').drawImage(image, pixels.x, pixels.y, pixels.w, pixels.h, 0, 0, pixels.w, pixels.h);
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.86));
+  }
+
+  async function startCapture() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      toast('Screen capture is not available in this browser.');
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    } catch (err) {
+      toast('Screen capture was cancelled.');
+      return;
+    }
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    try {
+      await video.play();
+      if (!video.videoWidth) {
+        await new Promise((resolve) => { video.onloadeddata = resolve; });
+      }
+    } catch (err) {
+      stream.getTracks().forEach((track) => track.stop());
+      toast('Could not read the capture.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    stream.getTracks().forEach((track) => track.stop());
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    const bitmapUrl = URL.createObjectURL(blob);
+    const pixels = await openCropper(bitmapUrl, canvas.width, canvas.height);
+    if (pixels) {
+      const cropped = await cropToBlob(bitmapUrl, pixels);
+      if (cropped) await setFilePreview(cropped);
+    }
+    URL.revokeObjectURL(bitmapUrl);
+  }
+
+  function wireBookmarklet(anchor) {
+    fetch('bookmarklet/lens.js').then((res) => res.text()).then((code) => {
+      const compact = code
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      anchor.href = 'javascript:' + compact;
+    }).catch(() => {});
+  }
+
+  function onPaste(event) {
+    const data = event.clipboardData;
+    if (!data) return;
+    const image = [...data.items].find((item) => item.type.startsWith('image/'));
+    if (image) {
+      const file = image.getAsFile();
+      if (file) {
+        event.preventDefault();
+        setFilePreview(file);
+      }
+      return;
+    }
+    if (event.target.closest && event.target.closest('input, textarea')) return;
+    const text = (data.getData('text/plain') || '').trim();
+    if (/^https?:\/\//i.test(text)) {
+      event.preventDefault();
+      setUrlPreview(text);
+    }
+  }
+
+  function onDrop(event) {
+    event.preventDefault();
+    $('dropzone').classList.remove('is-drag');
+    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) {
+      setFilePreview(file);
+      return;
+    }
+    const text = (event.dataTransfer.getData('text/uri-list') || event.dataTransfer.getData('text/plain') || '').trim();
+    if (/^https?:\/\//i.test(text)) setUrlPreview(text.split('\n')[0]);
+  }
+
+  function buildSettings() {
+    const swatches = $('swatches');
+    SWATCHES.forEach((color) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'swatch';
+      button.style.background = color;
+      button.setAttribute('aria-label', color);
+      button.setAttribute('aria-pressed', state.settings.accent === color ? 'true' : 'false');
+      button.addEventListener('click', () => {
+        state.settings.accent = color;
+        saveSettings();
+        swatches.querySelectorAll('.swatch').forEach((node) => node.setAttribute('aria-pressed', 'false'));
+        button.setAttribute('aria-pressed', 'true');
+      });
+      swatches.appendChild(button);
+    });
+    const custom = document.createElement('input');
+    custom.type = 'color';
+    custom.value = /^#[0-9a-fA-F]{6}$/.test(state.settings.accent) ? state.settings.accent : '#a6d49a';
+    custom.addEventListener('input', () => {
+      state.settings.accent = custom.value;
+      saveSettings();
+    });
+    swatches.appendChild(custom);
+    const engines = $('engine-segment');
+    Object.keys(LumenResolve.ENGINES).forEach((id) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.role = 'radio';
+      button.textContent = LumenResolve.ENGINES[id].name;
+      button.setAttribute('aria-checked', state.settings.engine === id ? 'true' : 'false');
+      button.addEventListener('click', () => {
+        state.settings.engine = id;
+        saveSettings();
+      });
+      engines.appendChild(button);
+    });
+    $('hide-ads').checked = !!state.settings.hideAdLinks;
+    $('bg-color').value = /^#[0-9a-fA-F]{6}$/.test(state.settings.bgColor) ? state.settings.bgColor : (isDarkTheme() ? '#1b1f1b' : '#e7eee3');
+  }
+
+  function wire() {
+    $('back').replaceChildren(icon('back'));
+    $('forward').replaceChildren(icon('forward'));
+    $('reload').replaceChildren(icon('reload'));
+    $('settings-btn').replaceChildren(icon('gear'));
+    $('lens-toolbar').replaceChildren(icon('lens'));
+    $('star').replaceChildren(icon('star'));
+
+    $('address-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const result = LumenResolve.resolveQuery($('address').value, state.settings.engine);
+      if (!result) return;
+      navigate({
+        kind: 'web',
+        url: result.url,
+        title: result.title,
+        query: result.query,
+        resultKind: result.kind
+      }, { userGesture: true });
+      $('address').blur();
+    });
+    $('back').addEventListener('click', () => { if (seq > 1) history.back(); });
+    $('forward').addEventListener('click', () => { if (seq < maxSeq) history.forward(); });
+    $('reload').addEventListener('click', reloadTab);
+    $('engine-btn').addEventListener('click', (event) => {
+      const rect = $('engine-btn').getBoundingClientRect();
+      openMenu(rect.left, rect.bottom + 6, Object.keys(LumenResolve.ENGINES).map((id) => ({
+        label: LumenResolve.ENGINES[id].name,
+        run: () => { state.settings.engine = id; saveSettings(); }
+      })));
+      event.stopPropagation();
+    });
+    $('star').addEventListener('click', () => {
+      const entry = currentEntry();
+      if (!entry || entry.kind !== 'web') return;
+      const existing = state.bookmarks.find((item) => item.url === entry.url);
+      if (existing) deleteBookmark(existing.id);
+      else openBookmarkDialog({ title: entry.title, url: entry.url, folder: '' });
+    });
+    $('private-btn').addEventListener('click', () => {
+      state.private = !state.private;
+      LumenStore.setPrivate(state.private);
+      if (state.private) clearPreview();
+      loadThumbs();
+      render();
+    });
+    $('settings-btn').addEventListener('click', () => { $('modal-settings').hidden = false; });
+    $('setup-link').addEventListener('click', () => navigate({ kind: 'setup', title: 'Setup' }, { skipRemember: true }));
+    $('open-setup').addEventListener('click', () => {
+      closeScrims();
+      navigate({ kind: 'setup', title: 'Setup' }, { skipRemember: true });
+    });
+    document.querySelectorAll('[data-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const kind = button.dataset.open;
+        const titles = { bookmarks: 'Bookmarks', history: 'History', setup: 'Setup' };
+        navigate({ kind, title: titles[kind] || kind }, { skipRemember: true });
+      });
+    });
+    $('home-add-bookmark').addEventListener('click', () => openBookmarkDialog(null));
+    $('add-bookmark').addEventListener('click', () => openBookmarkDialog(null));
+    $('bookmark-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const title = $('bm-title').value.trim();
+      const url = $('bm-url').value.trim();
+      const folder = $('bm-folder').value.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        toast('Bookmark URLs need to start with http or https.');
+        return;
+      }
+      if (editingId) {
+        state.bookmarks = state.bookmarks.map((item) => item.id === editingId ? Object.assign({}, item, { title, url, folder }) : item);
+      } else {
+        state.bookmarks.unshift({ id: uid(), title: title || url, url, folder, created: Date.now() });
+      }
+      saveBookmarks();
+      closeScrims();
+      render();
+    });
+    $('import-bookmarks').addEventListener('click', () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.html,text/html';
+      input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        file.text().then((html) => {
+          const parsed = LumenBookmarks.parseBookmarkHtml(html);
+          const have = new Set(state.bookmarks.map((item) => item.url));
+          let added = 0;
+          parsed.forEach((item) => {
+            if (have.has(item.url)) return;
+            have.add(item.url);
+            state.bookmarks.push({ id: uid(), title: item.title, url: item.url, folder: item.folder, created: Date.now() });
+            added += 1;
+          });
+          saveBookmarks();
+          render();
+          toast('Imported ' + added + ' bookmark' + (added === 1 ? '' : 's') + '.');
+        });
+      });
+      input.click();
+    });
+    $('export-bookmarks').addEventListener('click', () => {
+      const blob = new Blob([LumenBookmarks.exportBookmarkHtml(state.bookmarks)], { type: 'text/html' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'lumen-bookmarks.html';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+    $('bookmark-filter').addEventListener('input', renderBookmarkPage);
+    $('history-filter').addEventListener('input', renderHistoryPage);
+    $('clear-history').addEventListener('click', () => { $('modal-confirm').hidden = false; });
+    $('confirm-yes').addEventListener('click', () => {
+      state.history = [];
+      localStorage.setItem(LumenResolve.HISTORY_KEY, '[]');
+      closeScrims();
+      render();
+    });
+    document.querySelectorAll('[data-close]').forEach((button) => {
+      button.addEventListener('click', closeScrims);
+    });
+    document.querySelectorAll('.scrim').forEach((scrim) => {
+      scrim.addEventListener('click', (event) => {
+        if (event.target === scrim) closeScrims();
+      });
+    });
+    document.querySelectorAll('[data-theme]').forEach((button) => {
+      if (!button.dataset.theme) return;
+      button.addEventListener('click', () => {
+        state.settings.theme = button.dataset.theme;
+        saveSettings();
+      });
+    });
+    $('hide-ads').addEventListener('change', () => {
+      state.settings.hideAdLinks = $('hide-ads').checked;
+      revealAds = false;
+      saveSettings();
+    });
+    $('bg-color').addEventListener('input', () => {
+      state.settings.bgColor = $('bg-color').value;
+      saveSettings();
+    });
+    $('bg-reset').addEventListener('click', () => {
+      state.settings.bgColor = '';
+      saveSettings();
+    });
+    $('bg-file').addEventListener('change', () => {
+      const file = $('bg-file').files && $('bg-file').files[0];
+      if (!file) return;
+      LumenStore.saveBackground(file).then(() => applyBackground(file)).catch(() => toast('Could not save that image.'));
+    });
+    $('bg-clear').addEventListener('click', () => {
+      LumenStore.clearBackground().then(() => {
+        if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
+        bgObjectUrl = '';
+        document.documentElement.style.removeProperty('--page-image');
+      }).catch(() => {});
+    });
+    $('provider-lens').addEventListener('click', () => {
+      state.settings.provider = 'lens';
+      saveSettings();
+      refreshReachability();
+    });
+    $('provider-bing').addEventListener('click', () => {
+      state.settings.provider = 'bing';
+      saveSettings();
+      refreshReachability();
+    });
+    $('capture-btn').addEventListener('click', startCapture);
+    $('lens-toolbar').addEventListener('click', () => {
+      const entry = currentEntry();
+      if (!entry || entry.kind !== 'home') {
+        const home = state.tabs.find((tab) => currentOf(tab).kind === 'home');
+        if (home) switchTab(home.id);
+        else newTab();
+      }
+      startCapture();
+    });
+    $('choose-file').addEventListener('click', () => $('file-input').click());
+    $('file-input').addEventListener('change', () => {
+      const file = $('file-input').files && $('file-input').files[0];
+      if (file) setFilePreview(file);
+      $('file-input').value = '';
+    });
+    $('visual-search').addEventListener('click', submitVisual);
+    $('preview-clear').addEventListener('click', clearPreview);
+    $('dropzone').addEventListener('click', (event) => {
+      if (event.target.closest('button')) return;
+      if (!state.lens.mode) startCapture();
+    });
+    $('dropzone').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !state.lens.mode) startCapture();
+    });
+    window.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      $('dropzone').classList.add('is-drag');
+    });
+    window.addEventListener('dragleave', () => $('dropzone').classList.remove('is-drag'));
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
+    $('copy-site-search').addEventListener('click', async () => {
+      const text = siteSearchUrl();
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('Copied the site search URL.');
+      } catch (err) {
+        toast(text);
+      }
+    });
+    document.addEventListener('click', () => { if (menuOpen) closeMenu(); });
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('popstate', (event) => {
+      if (!event.state || !event.state.tabs) return;
+      restore(event.state);
+      render();
+    });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (state.settings.theme === 'system') applyTheme();
+    });
+    wireBookmarklet($('bookmarklet'));
+    wireBookmarklet($('bookmarklet-setup'));
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  function currentOf(tab) {
+    return tab.stack[tab.index];
+  }
+
+  function onKey(event) {
+    const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+    if (event.key === 'Escape') {
+      if (!$('crop').hidden) {
+        $('crop-cancel').click();
+        return;
+      }
+      closeMenu();
+      closeScrims();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 't') {
+      event.preventDefault();
+      newTab();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') {
+      event.preventDefault();
+      closeTab(active());
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r') {
+      const entry = currentEntry();
+      if (entry && entry.kind === 'web') {
+        event.preventDefault();
+        reloadTab();
+      }
+      return;
+    }
+    if (!typing && (event.key === '/' || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'l'))) {
+      event.preventDefault();
+      $('address').focus();
+      $('address').select();
+      return;
+    }
+    if (event.altKey && event.key.toLowerCase() === 'l' && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      startCapture();
+    }
+  }
+
+  function applyBackground(blob) {
+    if (!blob) return;
+    if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
+    bgObjectUrl = URL.createObjectURL(blob);
+    document.documentElement.style.setProperty('--page-image', 'url("' + bgObjectUrl + '")');
+  }
+
+  function boot() {
+    document.documentElement.removeAttribute('data-redirecting');
+    state.private = LumenStore.isPrivate();
+    applyTheme();
+    updateProviderUi();
+    buildSettings();
+    wire();
+    const existing = history.state;
+    if (existing && existing.tabs) {
+      seq = existing.seq || 1;
+      maxSeq = existing.maxSeq || seq;
+      restore(existing);
+    } else {
+      const tab = makeTab(entryFromHash(location.hash));
+      state.tabs = [tab];
+      state.activeId = tab.id;
+      const entry = currentEntry();
+      if (entry.kind === 'web') prepareEmbed(tab, entry, false);
+      history.replaceState(snapshot(), '', hashForCurrent());
+    }
+    render();
+    LumenStore.getBackground().then((blob) => { if (blob) applyBackground(blob); }).catch(() => {});
+    loadThumbs();
+    renderSetup();
+  }
+
+  boot();
+})();

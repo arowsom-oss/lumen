@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>Lumen</ShortName>
+  <Description>Copy the site-search URL from Lumen's Setup page. This static file has no template, so a first visit cannot add the wrong address. After the page's service worker is running, the same file is served with this site's real address.</Description>
+  <InputEncoding>UTF-8</InputEncoding>
+</OpenSearchDescription>
