@@ -56,33 +56,30 @@
       <div id="frame-host" class="frame-host" hidden></div>
 
       <section id="view-home" class="view" aria-label="New tab">
-        <div class="home">
-          <section class="lens-panel" aria-label="Visual search">
-            <div class="provider" role="group" aria-label="Image search provider">
-              <button type="button" id="provider-bing" aria-pressed="true">Bing</button>
-              <button type="button" id="provider-lens" aria-pressed="false">Google Lens</button>
-            </div>
-            <h1 id="lens-title">Bing visual search</h1>
-            <p class="lede" id="lens-lede">Capture, choose, drop, or paste a picture. Bing opens the results in this tab.</p>
+        <div class="home" id="home-grid">
+          <section class="lens-panel" id="lens-panel" aria-label="Visual search">
+            <h1 id="lens-title">Search a picture</h1>
+            <p class="lede" id="lens-lede">Capture the screen or drop a picture. The matches stay on this page.</p>
             <div id="dropzone" class="dropzone" tabindex="0">
               <div id="drop-empty">
-                <strong id="drop-label">Drop an image, paste with Ctrl+V, or paste an image link</strong>
-                <div class="hint">Alt+L starts a capture</div>
+                <strong id="drop-label">Drop a picture, or paste one with Ctrl+V</strong>
+                <div class="hint">You can also paste a picture link</div>
               </div>
-              <img id="preview" class="preview" alt="Crop preview" hidden>
+              <img id="preview" class="preview" alt="Picture you are searching" hidden>
               <div id="preview-url" class="row-title" hidden></div>
               <p id="lens-status" class="hint" role="status"></p>
               <div class="preview-actions" id="preview-actions" hidden>
-                <button type="button" class="pill fill" id="visual-search">Search with Bing</button>
+                <button type="button" class="pill outline" id="crop-current">Crop</button>
                 <button type="button" class="pill outline" id="preview-clear">Clear</button>
               </div>
             </div>
             <div class="lens-actions">
-              <button type="button" class="pill fill" id="choose-file">Choose image</button>
-              <button type="button" class="pill outline" id="capture-btn">Capture screen</button>
+              <button type="button" class="pill fill" id="capture-btn">Capture screen</button>
+              <button type="button" class="pill outline" id="choose-file">Choose image</button>
               <input id="file-input" type="file" accept="image/*" hidden>
               <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Search</a>
             </div>
+            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture matches" hidden></iframe>
             <div class="thumbs" id="thumbs" aria-label="Recent captures"></div>
           </section>
           <aside class="side">
@@ -155,7 +152,7 @@
             <p class="muted">A query that looks like a URL opens that site. <code>!yt</code>, <code>!b</code>, <code>!ddg</code>, and <code>!lens</code> are shortcuts. Anything else uses your chosen search engine. The redirect happens immediately, and private mode skips saving it. Paste the copied line. Chrome's automatic suggestion can be empty on the first visit, before the page's service worker is running.</p>
 
             <h2>Lens on any website</h2>
-            <p>Drag the <strong>Search</strong> button to Chrome's bookmarks bar. On another site, click it. A picture is sent to Bing, which opens the results. Google Lens is the other choice, and that one still needs a paste in the Google tab. Or choose <strong>Click an image</strong> to send that image's address.</p>
+            <p>On the start page, a picture stays put and the matches load below it. Drag the <strong>Search</strong> button to Chrome's bookmarks bar when you want the same search on some other site. There, Bing opens next to that site. Or choose <strong>Click an image</strong> to send that image's address.</p>
             <p><a id="bookmarklet-setup" class="pill outline bookmarklet" href="#" draggable="true">Lens</a></p>
             <p class="muted">Some sites send a strict Content-Security-Policy and the bookmarklet will not run there. Chrome's own menu still might: right-click an image and look for <strong>Search image with Google Lens</strong>.</p>
 

@@ -267,6 +267,27 @@ button { cursor: pointer; }
   border-radius: 8px;
   object-fit: contain;
 }
+.visual-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 480px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+}
+.lens-panel.is-results .lede { display: none; }
+.lens-panel.is-results .dropzone {
+  flex: none;
+  min-height: 0;
+  max-height: 168px;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+}
+.lens-panel.is-results .dropzone img.preview { max-height: 120px; }
+.home.is-results { grid-template-columns: 1fr; }
+.home.is-results .side { display: none; }
 .lens-actions, .preview-actions, .page-actions, .dialog-actions {
   display: flex;
   flex-wrap: wrap;
