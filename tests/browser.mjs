@@ -243,6 +243,15 @@ if (/couldn't be reached/i.test(status || '')) {
   check('matches stay on this page', page.url() === stayed, page.url());
   check('no extra tab', popups.length === 0, popups.join(' '));
   check('bing accepted the picture', /bcid=/.test(frame.url()), frame.url());
+  check('answer starts on', (await page.locator('#answer-toggle').getAttribute('aria-pressed')) === 'true');
+  check('answer note is visible', await page.locator('#answer-note').isVisible());
+  await frame.waitForFunction(() => /Overview|Eiffel|Visual Matches/i.test(document.body.innerText), null, { timeout: 15000 });
+  check('written answer is in the matches', true);
+  await page.locator('#answer-toggle').click();
+  check('answer can turn off', (await page.locator('#answer-toggle').getAttribute('aria-pressed')) === 'false');
+  check('answer note hides', await page.locator('#answer-note').isHidden());
+  check('turning answer off stays on this page', page.url() === stayed, page.url());
+  await page.locator('#answer-toggle').click();
   await page.setViewportSize({ width: 1366, height: 768 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2);
   check('no horizontal overflow with matches', !overflow);

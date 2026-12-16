@@ -62,8 +62,9 @@ Chrome can also notice an OpenSearch description. On the first visit that file h
 
 The home page keeps the picture and shows the matches underneath it. Nothing about the search opens another tab.
 
-- **Capture screen** (or Alt+L) asks Chrome to share a tab or the screen. That share picker is Chrome's. The picture then stays on this page and the matches load below it.
-- Choose a picture, drop one, or paste one with Ctrl+V. Same thing: the picture stays, and the matches load on this page. **Crop** narrows the picture and searches that box. Pasting an image link uses the link instead of a copy of the file.
+- **Answer** is on by default. Bing writes a short answer in the first paragraph under the picture, along with similar pictures. Turn **Answer** off if you only want the matches. The answer can be wrong.
+- **Capture screen** (or Alt+L) asks Chrome which screen to share. That picker is Chrome's, and it is the only step that leaves this page. When it closes, the picture, the answer, and the matches are all here.
+- Choose a picture, drop one, or paste one with Ctrl+V. Same thing: the picture stays, and the matches load on this page. **Crop** narrows the picture on this page and searches that box. Pasting an image link uses the link instead of a copy of the file.
 - An image link opens the official page directly:
   - Google Lens: `https://lens.google.com/uploadbyurl?url=` plus the address
   - Bing: `https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:` plus the address

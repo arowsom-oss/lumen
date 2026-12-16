@@ -59,11 +59,11 @@
         <div class="home" id="home-grid">
           <section class="lens-panel" id="lens-panel" aria-label="Visual search">
             <h1 id="lens-title">Look up a picture</h1>
-            <p class="lede" id="lens-lede">Capture the screen, drop a photo, or paste one. Similar pictures and matching pages stay on this screen.</p>
+            <p class="lede" id="lens-lede">Capture the screen, drop a photo, or paste one. The answer stays on this screen.</p>
             <div id="dropzone" class="dropzone" tabindex="0">
               <div id="drop-empty">
                 <strong id="drop-label">Drop a picture, or paste one with Ctrl+V</strong>
-                <div class="hint">Alt+L captures the screen. You can also paste a picture link.</div>
+                <div class="hint">Alt+L captures the screen. Chrome asks what to share, then you stay here. You can also paste a picture link.</div>
               </div>
               <img id="preview" class="preview" alt="Picture you are searching" hidden>
               <div id="preview-url" class="row-title" hidden></div>
@@ -74,13 +74,26 @@
               </div>
             </div>
             <div class="lens-actions">
+              <button type="button" class="pill fill" id="answer-toggle" aria-pressed="true">Answer</button>
               <button type="button" class="pill fill" id="capture-btn">Capture screen</button>
               <button type="button" class="pill outline" id="choose-file">Choose image</button>
               <input id="file-input" type="file" accept="image/*" hidden>
               <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Search</a>
             </div>
             <div class="thumbs" id="thumbs" aria-label="Recent captures"></div>
-            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture matches" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
+            <p id="answer-note" class="answer-note" hidden>The written answer is the first paragraph in the matches. Bing can be wrong.</p>
+            <div id="crop" class="crop" hidden>
+              <div class="crop-bar">
+                <span>Drag a box on this page, or search the whole picture.</span>
+                <div class="page-actions">
+                  <button type="button" class="pill outline" id="crop-cancel">Cancel</button>
+                  <button type="button" class="pill outline" id="crop-ok" disabled>Use this crop</button>
+                  <button type="button" class="pill fill" id="crop-all">Search the whole picture</button>
+                </div>
+              </div>
+              <div id="crop-stage" class="crop-stage"></div>
+            </div>
+            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture answer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
           </section>
           <aside class="side">
             <section class="list-card" aria-label="Bookmarks">
@@ -138,10 +151,10 @@
             <h2>Look up a picture</h2>
             <ol>
               <li>On the start page, click <strong>Capture screen</strong> or <strong>Choose image</strong>. You can also drop or paste a picture.</li>
-              <li>The picture stays at the top. Similar pictures and pages that match it load underneath.</li>
-              <li>Click <strong>Crop</strong> if you only want one part of the picture searched.</li>
+              <li>The picture stays at the top. With <strong>Answer</strong> on, Bing writes an answer in the first paragraph underneath. Similar pictures load there too.</li>
+              <li>Click <strong>Crop</strong> if you only want one part of the picture searched. The crop stays on this page.</li>
             </ol>
-            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's. The matches are Bing's visual search, shown here. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else.</p>
+            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The matches are Bing's visual search, shown here. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the matching pictures.</p>
 
             <h2>Use Lumen from Chrome's address bar</h2>
             <p>This is a site search, the same kind of shortcut as the ones in your settings screenshots. School devices often let you add one even when you cannot install apps.</p>
@@ -262,18 +275,6 @@
         <button type="button" class="pill fill" id="confirm-yes">Clear</button>
       </div>
     </div>
-  </div>
-
-  <div id="crop" class="crop" hidden>
-    <div class="crop-bar">
-      <span>Drag a box, or search the whole picture. Results stay in this tab.</span>
-      <div class="page-actions">
-        <button type="button" class="pill outline" id="crop-cancel">Cancel</button>
-        <button type="button" class="pill outline" id="crop-ok" disabled>Use this crop</button>
-        <button type="button" class="pill fill" id="crop-all">Search the whole picture</button>
-      </div>
-    </div>
-    <div id="crop-stage" class="crop-stage"></div>
   </div>
 
   <div id="menu" class="menu" hidden role="menu"></div>

@@ -472,11 +472,18 @@
     $('private-btn').textContent = state.private ? 'Private on' : 'Private';
     const lede = $('lens-lede');
     if (lede) lede.textContent = ledeText();
+    updateAnswerUi();
   }
 
   function ledeText() {
+    if (state.private && state.settings.answer) {
+      return 'Private is on, so this picture is not saved. The answer still stays on this screen.';
+    }
     if (state.private) {
       return 'Private is on, so this picture is not saved. Similar pictures and matching pages still stay on this screen.';
+    }
+    if (state.settings.answer) {
+      return 'Capture the screen, drop a photo, or paste one. The answer stays on this screen.';
     }
     return 'Capture the screen, drop a photo, or paste one. Similar pictures and matching pages stay on this screen.';
   }
@@ -828,11 +835,32 @@
   function updateProviderUi() {
     $('lens-title').textContent = 'Look up a picture';
     $('lens-lede').textContent = ledeText();
+    updateAnswerUi();
+  }
+
+  function updateAnswerUi() {
+    const on = !!state.settings.answer;
+    const button = $('answer-toggle');
+    if (button) {
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.classList.toggle('fill', on);
+      button.classList.toggle('outline', !on);
+    }
+    const frame = $('visual-frame');
+    if (frame) frame.title = on ? 'Picture answer' : 'Picture matches';
+    const note = $('answer-note');
+    if (note) note.hidden = !(on && frame && !frame.hidden);
+    $('lens-panel').classList.toggle('is-answer', on && frame && !frame.hidden);
+  }
+
+  function matchesMessage() {
+    if (state.settings.answer) return 'The answer is on this page. The first paragraph is the written answer, and it can be wrong.';
+    return 'Matches are on this page. Crop searches one part of the picture.';
   }
 
   function readyMessage() {
     if (state.lens.mode === 'url') return 'This sends the image address, not a copy of the file.';
-    return 'Matches stay on this page.';
+    return state.settings.answer ? 'The answer stays on this page.' : 'Matches stay on this page.';
   }
 
   function visualReady() {
@@ -866,6 +894,7 @@
     $('home-grid').classList.add('is-results');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     frame.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    updateAnswerUi();
   }
 
   function clearPreview() {
@@ -876,6 +905,7 @@
     frame.src = 'about:blank';
     $('lens-panel').classList.remove('is-results');
     $('home-grid').classList.remove('is-results');
+    updateAnswerUi();
     showPreview();
     setLensStatus('');
   }
@@ -1021,7 +1051,7 @@
       rememberVisual(url, state.lens.imageUrl);
       showMatches();
       $('visual-frame').src = url;
-      setLensStatus('Matches stay on this page.');
+      setLensStatus(matchesMessage());
       return;
     }
     if (!state.lens.bingB64) return;
@@ -1050,7 +1080,7 @@
     form.append(cbir, bin);
     document.body.appendChild(form);
     form.submit();
-    setLensStatus('Matches stay on this page.');
+    setLensStatus(matchesMessage());
   }
 
   function rememberVisual(url, title) {
@@ -1178,6 +1208,8 @@
     stage.addEventListener('pointerup', () => { drag = null; }, { signal: ac.signal });
     window.addEventListener('resize', layout, { signal: ac.signal });
     layout();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    crop.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
     return new Promise((resolve) => {
       const finish = (value) => {
         ac.abort();
@@ -1211,9 +1243,15 @@
       toast('Screen capture is not available in this browser.');
       return;
     }
+    setLensStatus('Chrome will ask what to share. You stay on this page.');
     let stream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+        preferCurrentTab: false,
+        selfBrowserSurface: 'exclude'
+      });
     } catch (err) {
       toast('Screen capture was cancelled.');
       return;
@@ -1508,7 +1546,12 @@
     });
     $('visual-frame').addEventListener('load', () => {
       if ($('visual-frame').hidden) return;
-      setLensStatus('Matches are on this page. Crop searches one part of the picture.');
+      setLensStatus(matchesMessage());
+      updateAnswerUi();
+    });
+    $('answer-toggle').addEventListener('click', () => {
+      state.settings.answer = !state.settings.answer;
+      saveSettings();
     });
     $('capture-btn').addEventListener('click', startCapture);
     $('lens-toolbar').addEventListener('click', () => {

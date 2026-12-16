@@ -16,6 +16,7 @@
     provider: 'bing',
     visual: 3,
     hideAdLinks: true,
+    answer: true,
     bgColor: ''
   };
 
@@ -29,6 +30,7 @@
       settings.visual = 3;
     }
     if (settings.provider !== 'lens') settings.provider = 'bing';
+    if (typeof settings.answer !== 'boolean') settings.answer = true;
     return settings;
   }
 
