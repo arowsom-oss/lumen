@@ -5,7 +5,7 @@
   "description": "A start page and light browser shell that runs in a Chrome tab.",
   "scripts": {
     "start": "python3 -m http.server 4173",
-    "test": "node --test tests/resolve.test.js tests/bookmarks.test.js tests/embed-visual.test.js"
+    "test": "node --test tests/resolve.test.js tests/bookmarks.test.js tests/embed-visual.test.js tests/math.test.js"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

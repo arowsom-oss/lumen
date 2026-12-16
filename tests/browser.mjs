@@ -14,7 +14,9 @@ const types = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.xml': 'application/opensearchdescription+xml',
-  '.webmanifest': 'application/manifest+json'
+  '.webmanifest': 'application/manifest+json',
+  '.wasm': 'application/wasm',
+  '.gz': 'application/gzip'
 };
 
 function serve(req, res) {
@@ -324,6 +326,49 @@ if (/couldn't be reached/i.test(status || '')) {
   check('setup explains picture search', (await page.locator('#view-setup').innerText()).includes('Look up a picture'));
   check('site search string', /\/\?q=%s$/.test(copied || ''), copied);
 }
+
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+const problems = [
+  ['algebra.jpg', 'x = 5'],
+  ['arith.jpg', '1728'],
+  ['fraction.jpg', '23/20'],
+  ['quadratic.jpg', 'x = 2 or x = 3'],
+  ['system.jpg', 'x = 7, y = 3'],
+  ['area.jpg', '60'],
+  ['triangle.jpg', '10']
+];
+for (const [file, expect] of problems) {
+  await page.locator('#file-input').setInputFiles({
+    name: file,
+    mimeType: 'image/jpeg',
+    buffer: fs.readFileSync(path.join(root, 'tests', 'fixtures', file))
+  });
+  const value = page.locator('#worked-value');
+  await value.waitFor({ state: 'visible', timeout: 40000 });
+  await page.waitForFunction((expected) => {
+    const node = document.querySelector('#worked-value');
+    return node && node.textContent.trim() === expected;
+  }, expect, { timeout: 40000 });
+  check('worked ' + file, (await value.textContent()).trim() === expect, await value.textContent());
+  await page.screenshot({ path: path.join(shots, 'answer-' + file.replace('.jpg', '') + '.png') });
+}
+const franceStay = page.url();
+await page.locator('#file-input').setInputFiles({
+  name: 'france.jpg',
+  mimeType: 'image/jpeg',
+  buffer: fs.readFileSync(path.join(root, 'tests', 'fixtures', 'france.jpg'))
+});
+await page.waitForFunction(() => {
+  const node = document.querySelector('#worked-value');
+  return node && /No problem to solve|Paris/.test(node.textContent || '');
+}, null, { timeout: 40000 });
+check('a question that is not math is not given a made-up number', (await page.locator('#worked-value').textContent()).includes('No problem'));
+check('france stays on this page', page.url() === franceStay, page.url());
+
+await page.locator('#code-btn').click();
+await page.locator('#code-run').click();
+await page.waitForFunction(() => document.querySelector('#code-out').textContent.includes('1,4,9') || document.querySelector('#code-out').textContent.includes('[1,4,9]') || document.querySelector('#code-out').textContent.includes('1, 4, 9'), null, { timeout: 8000 });
+check('code runs in the page', /1,\s*4,\s*9/.test(await page.locator('#code-out').textContent()));
 
 await browser.close();
 server.close();

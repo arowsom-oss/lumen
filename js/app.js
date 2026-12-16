@@ -25,6 +25,7 @@
   let revealAds = false;
   let menuOpen = false;
   let toastTimer = 0;
+  let workToken = 0;
   let bgObjectUrl = '';
 
   const state = {
@@ -51,7 +52,7 @@
   }
 
   function blankLens() {
-    return { mode: null, blob: null, png: null, bingB64: null, previewUrl: '', imageUrl: '', reachable: null };
+    return { mode: null, blob: null, png: null, bingB64: null, previewUrl: '', imageUrl: '', reachable: null, worked: null };
   }
 
   function toast(message) {
@@ -483,13 +484,13 @@
 
   function ledeText() {
     if (state.private && state.settings.answer) {
-      return 'Private is on, so this picture is not saved. The answer still stays on this screen.';
+      return 'Private is on, so this picture is not saved. A math problem is still worked on this page.';
     }
     if (state.private) {
       return 'Private is on, so this picture is not saved. Similar pictures and matching pages still stay on this screen.';
     }
     if (state.settings.answer) {
-      return 'Capture the screen, drop a photo, or paste one. The answer stays on this screen.';
+      return 'Capture the screen, drop a photo, or paste one. A math problem is worked on this page.';
     }
     return 'Capture the screen, drop a photo, or paste one. Similar pictures and matching pages stay on this screen.';
   }
@@ -867,20 +868,45 @@
       button.classList.toggle('outline', !on);
     }
     const frame = $('visual-frame');
-    if (frame) frame.title = on ? 'Picture answer' : 'Picture matches';
+    if (frame) frame.title = 'Similar pages';
+    const frameOpen = !!(frame && !frame.hidden);
+    const worked = state.lens.worked;
     const note = $('answer-note');
-    if (note) note.hidden = !(on && frame && !frame.hidden);
-    $('lens-panel').classList.toggle('is-answer', on && frame && !frame.hidden);
+    if (note) note.hidden = !(on && frameOpen);
+    const similar = $('similar-label');
+    if (similar) similar.hidden = !frameOpen;
+    const box = $('worked');
+    if (box) {
+      box.hidden = !(on && worked && state.lens.mode === 'file');
+      box.classList.toggle('is-pending', !!(worked && worked.pending));
+      box.classList.toggle('is-miss', !!(worked && worked.miss));
+      if (worked) {
+        $('worked-kicker').textContent = worked.pending ? 'Reading' : 'Answer';
+        $('worked-value').textContent = worked.pending ? 'Looking at the picture…' : (worked.answer || 'No problem to solve');
+        const steps = $('worked-steps');
+        steps.replaceChildren();
+        (worked.steps || []).forEach((line) => {
+          const item = document.createElement('li');
+          item.textContent = line;
+          steps.appendChild(item);
+        });
+        const read = $('worked-read');
+        if (worked.pending) read.textContent = 'The picture stays here while this finishes.';
+        else if (worked.miss) read.textContent = worked.detail || 'The pages below are similar pictures, and they can be a different question.';
+        else read.textContent = worked.read ? 'From the picture: ' + worked.read : '';
+      }
+    }
+    $('lens-panel').classList.toggle('is-answer', !!(on && worked && worked.answer));
   }
 
   function matchesMessage() {
-    if (state.settings.answer) return 'The answer is on this page. The first paragraph is the written answer, and it can be wrong.';
-    return 'Matches are on this page. Crop searches one part of the picture.';
+    if (state.settings.answer) return 'The answer is on this page when the picture is a problem. Similar pages load underneath.';
+    return 'Similar pages are on this page. Crop searches one part of the picture.';
   }
 
   function readyMessage() {
     if (state.lens.mode === 'url') return 'This sends the image address, not a copy of the file.';
-    return state.settings.answer ? 'The answer stays on this page.' : 'Matches stay on this page.';
+    return state.settings.answer ? 'A math problem is worked on this page.' : 'Similar pages stay on this page.';
   }
 
   function visualReady() {
@@ -912,12 +938,13 @@
     frame.hidden = false;
     $('lens-panel').classList.add('is-results');
     $('home-grid').classList.add('is-results');
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    frame.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
     updateAnswerUi();
+    const scroller = $('view-home');
+    if (scroller) scroller.scrollTop = 0;
   }
 
   function clearPreview() {
+    workToken += 1;
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens = blankLens();
     const frame = $('visual-frame');
@@ -999,9 +1026,11 @@
   }
 
   async function setFilePreview(blob, send) {
+    workToken += 1;
     const jpeg = await recompress(blob);
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens.mode = 'file';
+    state.lens.worked = null;
     state.lens.blob = jpeg;
     state.lens.png = await toPng(jpeg);
     state.lens.imageUrl = '';
@@ -1010,6 +1039,7 @@
     state.lens.reachable = null;
     showPreview();
     setLensStatus('Looking at the picture…');
+    if (send && state.settings.answer) startWork(jpeg);
     state.lens.reachable = await checkReachable('bing');
     if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage('bing'));
     else if (!state.lens.bingB64) setLensStatus('Could not prepare that image.');
@@ -1025,6 +1055,7 @@
       toast('Image links need to start with http or https.');
       return;
     }
+    workToken += 1;
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens = blankLens();
     state.lens.mode = 'url';
@@ -1061,25 +1092,25 @@
     setLensStatus('Download the picture, then open Google Lens in this tab.');
   }
 
-  async function submitVisual() {
-    if (state.lens.reachable === false) {
-      setLensStatus(LumenVisual.unreachableMessage('bing'));
-      return;
-    }
-    if (state.lens.mode === 'url' && state.lens.imageUrl) {
-      const url = LumenVisual.bingUrlForImage(state.lens.imageUrl);
-      rememberVisual(url, state.lens.imageUrl);
-      showMatches();
-      $('visual-frame').src = url;
-      setLensStatus(matchesMessage());
-      return;
-    }
-    if (!state.lens.bingB64) return;
-    await Promise.race([
-      finishVisual('bing', LumenVisual.BING_HOME, 'Picture search'),
-      new Promise((resolve) => setTimeout(resolve, 800))
-    ]);
-    showMatches();
+  function startWork(blob) {
+    const token = ++workToken;
+    state.lens.worked = { pending: true };
+    updateAnswerUi();
+    LumenRead.readBlob(blob).then((text) => {
+      if (token !== workToken) return;
+      const solved = LumenMath.solveText(text);
+      state.lens.worked = solved
+        ? { answer: solved.answer, steps: solved.steps, read: solved.read }
+        : { miss: true };
+      updateAnswerUi();
+    }).catch(() => {
+      if (token !== workToken) return;
+      state.lens.worked = { miss: true, detail: 'The picture could not be read on this device.' };
+      updateAnswerUi();
+    });
+  }
+
+  function postPicture(b64) {
     const previous = document.getElementById('lumen-visual-form');
     if (previous) previous.remove();
     const form = document.createElement('form');
@@ -1096,11 +1127,38 @@
     const bin = document.createElement('input');
     bin.type = 'hidden';
     bin.name = 'imageBin';
-    bin.value = state.lens.bingB64;
+    bin.value = b64;
     form.append(cbir, bin);
     document.body.appendChild(form);
     form.submit();
+  }
+
+  async function submitVisual() {
+    if (state.lens.reachable === false) {
+      setLensStatus(LumenVisual.unreachableMessage('bing'));
+      return;
+    }
+    if (state.lens.mode === 'url' && state.lens.imageUrl) {
+      const url = LumenVisual.bingUrlForImage(state.lens.imageUrl);
+      rememberVisual(url, state.lens.imageUrl);
+      state.lens.worked = state.settings.answer ? { miss: true, detail: 'A link has no picture to read. Similar pages load below.' } : null;
+      showMatches();
+      $('visual-frame').src = url;
+      setLensStatus(matchesMessage());
+      return;
+    }
+    if (!state.lens.bingB64) return;
+    const blob = state.lens.blob;
+    const b64 = state.lens.bingB64;
+    showMatches();
+    postPicture(b64);
     setLensStatus(matchesMessage());
+    if (!(state.settings.answer && blob)) {
+      workToken += 1;
+      state.lens.worked = null;
+      updateAnswerUi();
+    } else if (!state.lens.worked) startWork(blob);
+    finishVisual('bing', LumenVisual.BING_HOME, 'Picture search');
   }
 
   function rememberVisual(url, title) {
@@ -1572,6 +1630,16 @@
     $('answer-toggle').addEventListener('click', () => {
       state.settings.answer = !state.settings.answer;
       saveSettings();
+      if (state.settings.answer && state.lens.blob && !state.lens.worked) startWork(state.lens.blob);
+    });
+    $('code-btn').addEventListener('click', () => toggleCode());
+    $('code-close').addEventListener('click', () => toggleCode(false));
+    $('code-run').addEventListener('click', runCode);
+    $('code-input').addEventListener('keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        runCode();
+      }
     });
     $('capture-btn').addEventListener('click', startCapture);
     $('lens-toolbar').addEventListener('click', () => {
@@ -1641,8 +1709,10 @@
         $('crop-cancel').click();
         return;
       }
+      const codeOpen = !$('code-panel').hidden;
       closeMenu();
       closeScrims();
+      if (codeOpen) toggleCode(false);
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 't') {
@@ -1682,6 +1752,39 @@
     document.documentElement.style.setProperty('--page-image', 'url("' + bgObjectUrl + '")');
   }
 
+  function toggleCode(force) {
+    const panel = $('code-panel');
+    const open = typeof force === 'boolean' ? force : panel.hidden;
+    panel.hidden = !open;
+    $('code-btn').setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) $('code-input').focus();
+  }
+
+  function runCode() {
+    const code = $('code-input').value;
+    const token = 'code-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.srcdoc = '<!doctype html><script>addEventListener("message",function(e){var out="";try{var value=(0,eval)(e.data.code);try{out=typeof value==="string"?value:JSON.stringify(value);}catch(err){out=String(value);}}catch(err){out=String(err&&err.message||err);}parent.postMessage({token:e.data.token,out:out},"*");});<\/script>';
+    function onMsg(event) {
+      if (!event.data || event.data.token !== token) return;
+      window.removeEventListener('message', onMsg);
+      $('code-out').textContent = event.data.out == null ? '' : String(event.data.out);
+      frame.remove();
+    }
+    window.addEventListener('message', onMsg);
+    frame.onload = () => {
+      try { frame.contentWindow.postMessage({ token: token, code: code }, '*'); }
+      catch (err) {
+        window.removeEventListener('message', onMsg);
+        $('code-out').textContent = 'Could not run that.';
+        frame.remove();
+      }
+    };
+    document.body.appendChild(frame);
+  }
+
   function boot() {
     try {
       const raw = JSON.parse(localStorage.getItem('lumen.settings') || '{}');
@@ -1709,6 +1812,9 @@
       history.replaceState(snapshot(), '', hashForCurrent());
     }
     render();
+    const warmReader = () => { try { LumenRead.warm(); } catch (err) {} };
+    if (window.requestIdleCallback) requestIdleCallback(warmReader, { timeout: 1200 });
+    else setTimeout(warmReader, 300);
     LumenStore.getBackground().then((blob) => { if (blob) applyBackground(blob); }).catch(() => {});
     loadThumbs();
     renderSetup();

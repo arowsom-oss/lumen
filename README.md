@@ -62,7 +62,7 @@ Chrome can also notice an OpenSearch description. On the first visit that file h
 
 The home page keeps the picture and shows the matches underneath it. Nothing about the search opens another tab.
 
-- **Answer** is on by default. Bing writes a short answer in the first paragraph under the picture, along with similar pictures. Turn **Answer** off if you only want the matches. The answer can be wrong.
+- **Answer** is on by default. Lumen reads the picture on this Chromebook and, when it is a math problem, shows the answer and the steps above Bing's similar pages. Those pages can be a different problem. Turn **Answer** off if you only want the similar pages. **Code** runs a snippet in a box that cannot see bookmarks or history.
 - **Capture screen** (or Alt+L) asks Chrome which screen to share. That picker is Chrome's, and it is the only step that leaves this page. When it closes, the picture, the answer, and the matches are all here.
 - Choose a picture, drop one, or paste one with Ctrl+V. Same thing: the picture stays, and the matches load on this page. **Crop** narrows the picture on this page and searches that box. Pasting an image link uses the link instead of a copy of the file.
 - An image link opens the official page directly:

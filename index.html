@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Lumen looks up a picture and shows similar images and matching pages on the same screen.">
+  <meta name="description" content="Lumen looks up a picture, works the math on it, and keeps the search on the same screen.">
   <meta name="robots" content="noindex">
   <title>Lumen</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -39,11 +39,12 @@
         <div class="omnibox">
           <input id="address" type="text" placeholder="Search or type a URL" autocomplete="off" spellcheck="false" aria-label="Address and search">
           <span id="embed-chip" class="chip" hidden></span>
-          <button type="button" id="engine-btn" class="engine-btn" aria-haspopup="menu">Google</button>
+          <button type="button" id="engine-btn" class="engine-btn" aria-haspopup="menu">Bing</button>
         </div>
         <div class="tool-cluster">
           <button type="button" class="icon-btn" id="star" aria-label="Bookmark this page" aria-pressed="false"></button>
           <button type="button" class="icon-btn" id="lens-toolbar" aria-label="Capture screen"></button>
+          <button type="button" class="pill outline" id="code-btn" aria-pressed="false">Code</button>
           <button type="button" class="pill outline" id="private-btn" aria-pressed="false">Private</button>
           <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings"></button>
           <button type="button" class="text-btn" id="setup-link">Setup</button>
@@ -59,7 +60,7 @@
         <div class="home" id="home-grid">
           <section class="lens-panel" id="lens-panel" aria-label="Visual search">
             <h1 id="lens-title">Look up a picture</h1>
-            <p class="lede" id="lens-lede">Capture the screen, drop a photo, or paste one. The answer stays on this screen.</p>
+            <p class="lede" id="lens-lede">Capture the screen, drop a photo, or paste one. A math problem is worked on this page.</p>
             <div id="dropzone" class="dropzone" tabindex="0">
               <div id="drop-empty">
                 <strong id="drop-label">Drop a picture, or paste one with Ctrl+V</strong>
@@ -81,7 +82,13 @@
               <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Search</a>
             </div>
             <div class="thumbs" id="thumbs" aria-label="Recent captures"></div>
-            <p id="answer-note" class="answer-note" hidden>The written answer is the first paragraph in the matches. Bing can be wrong.</p>
+            <div id="worked" class="worked" hidden>
+              <p class="worked-kicker" id="worked-kicker">Answer</p>
+              <p id="worked-value" class="worked-value"></p>
+              <ol id="worked-steps" class="worked-steps"></ol>
+              <p id="worked-read" class="worked-read"></p>
+            </div>
+            <p id="answer-note" class="answer-note" hidden>Similar pages are underneath. They can be a different problem.</p>
             <div id="crop" class="crop" hidden>
               <div class="crop-bar">
                 <span>Drag a box on this page, or search the whole picture.</span>
@@ -93,7 +100,8 @@
               </div>
               <div id="crop-stage" class="crop-stage"></div>
             </div>
-            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture answer" credentialless sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
+            <p id="similar-label" class="similar-label" hidden>Similar pages</p>
+            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Similar pages" credentialless sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
           </section>
           <aside class="side">
             <section class="list-card stay-card" aria-label="Open here">
@@ -158,10 +166,10 @@
             <h2>Look up a picture</h2>
             <ol>
               <li>On the start page, click <strong>Capture screen</strong> or <strong>Choose image</strong>. You can also drop or paste a picture.</li>
-              <li>The picture stays at the top. With <strong>Answer</strong> on, Bing writes an answer in the first paragraph underneath. Similar pictures load there too.</li>
+              <li>The picture stays at the top. With <strong>Answer</strong> on, Lumen works a math problem from the text in the picture and shows that answer here. Similar pages load underneath, and they can be a different problem.</li>
               <li>Click <strong>Crop</strong> if you only want one part of the picture searched. The crop stays on this page.</li>
             </ol>
-            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The matches are Bing's visual search, shown here. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the matching pictures.</p>
+            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The reading happens on this Chromebook. The pages underneath are Bing's visual search. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the similar pages. <strong>Code</strong> runs a snippet in a box that cannot see your bookmarks or history.</p>
 
             <h2>Use Lumen from Chrome's address bar</h2>
             <p>This is a site search, the same kind of shortcut as the ones in your settings screenshots. School devices often let you add one even when you cannot install apps.</p>
@@ -197,6 +205,16 @@
           </div>
         </div>
       </section>
+      <div id="code-panel" class="code-panel" hidden>
+        <div class="code-bar">
+          <strong>Code</strong>
+          <span class="hint">Ctrl+Enter runs it. It cannot see this page.</span>
+          <button type="button" class="pill fill" id="code-run">Run</button>
+          <button type="button" class="pill outline" id="code-close">Close</button>
+        </div>
+        <textarea id="code-input" spellcheck="false" aria-label="Code">[1, 2, 3].map(n => n * n)</textarea>
+        <pre id="code-out" class="code-out"></pre>
+      </div>
     </div>
   </div>
 
@@ -291,6 +309,8 @@
   <script src="js/bookmarks.js"></script>
   <script src="js/embed.js"></script>
   <script src="js/visual.js"></script>
+  <script src="js/math.js"></script>
+  <script src="js/read.js"></script>
   <script src="js/crop.js"></script>
   <script src="js/store.js"></script>
   <script src="js/app.js"></script>
