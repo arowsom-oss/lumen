@@ -9,12 +9,12 @@
    X-Frame-Options or CSP frame-ancestors refused the frame.
 
    There is no proxy behind this. Sites that refuse the frame are opened in
-   a real Chrome tab instead.
-
-   The host lists were checked in December 2026 by reading response headers.
-   Wikipedia's enforcing CSP does not set frame-ancestors (it is report-only),
-   so it is in the "usually works" list. Runtime detection still wins if a
-   site changes its headers. */
+   a real Chrome tab instead. Chrome's blocked-frame page looks the same to
+   this page as a site that loaded, so hosts that are known to refuse are
+   opened in Chrome without a blank wait. Checked December 2026: Bing search,
+   images, news, videos, and shopping stay in the frame. Bing's homepage and
+   maps do not. Google, DuckDuckGo, Ecosia, Brave, and YouTube's own site do
+   not. YouTube's /embed/ player does. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -26,7 +26,6 @@
     'youtu.be',
     'gstatic.com',
     'googleusercontent.com',
-    'bing.com',
     'microsoft.com',
     'office.com',
     'live.com',
@@ -51,7 +50,7 @@
   ];
 
   const EMBEDDABLE = [
-    { name: 'Wikipedia', host: 'wikipedia.org', url: 'https://en.wikipedia.org/wiki/Main_Page' },
+    { name: 'Wikipedia', host: 'wikipedia.org', url: 'https://en.wikipedia.org/wiki/Main_Page', home: true },
     { name: 'Wikipedia mobile', host: 'wikipedia.org', url: 'https://en.m.wikipedia.org/wiki/Main_Page' },
     { name: 'Wiktionary', host: 'wiktionary.org', url: 'https://en.wiktionary.org/wiki/Wiktionary:Main_Page' },
     { name: 'Python docs', host: 'docs.python.org', url: 'https://docs.python.org/3/' },
@@ -61,8 +60,34 @@
     { name: 'Rust book', host: 'doc.rust-lang.org', url: 'https://doc.rust-lang.org/book/' },
     { name: 'Three.js docs', host: 'threejs.org', url: 'https://threejs.org/docs/' },
     { name: 'Internet Archive', host: 'archive.org', url: 'https://archive.org/' },
+    { name: 'Desmos', host: 'desmos.com', url: 'https://www.desmos.com/calculator', home: true },
+    { name: 'GeoGebra', host: 'geogebra.org', url: 'https://www.geogebra.org/calculator', home: true },
+    { name: 'Maths Is Fun', host: 'mathsisfun.com', url: 'https://www.mathsisfun.com/', home: true },
+    { name: 'OpenStax', host: 'openstax.org', url: 'https://openstax.org/subjects', home: true },
+    { name: 'Project Gutenberg', host: 'gutenberg.org', url: 'https://www.gutenberg.org/', home: true },
     { name: 'Example', host: 'example.com', url: 'https://example.com/' }
   ];
+
+  function frameUrl(url) {
+    let parsed;
+    try { parsed = new URL(url); } catch (e) { return url; }
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      if (id && id !== 'watch') return 'https://www.youtube.com/embed/' + encodeURIComponent(id);
+      return url;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
+      if (parsed.pathname.startsWith('/embed/')) {
+        return 'https://www.youtube.com/embed/' + parsed.pathname.slice('/embed/'.length).split('/')[0];
+      }
+      const watch = parsed.pathname === '/watch' ? parsed.searchParams.get('v') : '';
+      const shorts = parsed.pathname.match(/^\/shorts\/([^/?#]+)/);
+      const id = watch || (shorts && shorts[1]);
+      if (id) return 'https://www.youtube.com/embed/' + encodeURIComponent(id);
+    }
+    return url;
+  }
 
   function hostOf(url) {
     try {
@@ -79,6 +104,16 @@
   function hint(url) {
     const host = hostOf(url);
     if (!host) return 'unknown';
+    let path = '/';
+    try { path = new URL(url).pathname || '/'; } catch (e) { path = '/'; }
+    if ((host === 'youtube.com' || host === 'youtube-nocookie.com') && path.startsWith('/embed/')) return 'likely';
+    if (host === 'bing.com' || host.endsWith('.bing.com')) {
+      if (host !== 'bing.com') return 'blocked';
+      if (path === '/maps' || path.startsWith('/maps/')) return 'blocked';
+      const stay = ['/search', '/images', '/videos', '/news', '/shop'];
+      if (stay.some((prefix) => path === prefix || path.startsWith(prefix + '/'))) return 'likely';
+      return 'blocked';
+    }
     if (BLOCKED.some((domain) => matches(host, domain))) return 'blocked';
     if (EMBEDDABLE.some((item) => matches(host, item.host))) return 'likely';
     return 'unknown';
@@ -110,5 +145,5 @@
     return 'embedded';
   }
 
-  return { BLOCKED, EMBEDDABLE, hostOf, hint, classifyFrame };
+  return { BLOCKED, EMBEDDABLE, hostOf, hint, frameUrl, classifyFrame };
 });

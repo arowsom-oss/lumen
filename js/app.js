@@ -174,6 +174,10 @@
         toast('Lumen could not save that to history.');
       }
     }
+    if (entry && entry.url && LumenEmbed.frameUrl) {
+      const framed = LumenEmbed.frameUrl(entry.url);
+      if (framed) entry.url = framed;
+    }
     prepareEmbed(tab, entry, !!opts.userGesture);
     render();
     commit(!!opts.replace);
@@ -245,6 +249,8 @@
       tab.embed = null;
       return;
     }
+    const framed = LumenEmbed.frameUrl(entry.url);
+    if (framed) entry.url = framed;
     const hint = LumenEmbed.hint(entry.url);
     if (hint === 'blocked') {
       tab.embed = 'external';
@@ -587,6 +593,20 @@
     history.shown.forEach((item, index) => {
       hHost.appendChild(row(Object.assign({}, item, { subtitle: item.url }), { index, open: openItem }));
     });
+    const embedHost = $('home-embed');
+    if (embedHost) {
+      embedHost.replaceChildren();
+      LumenEmbed.EMBEDDABLE.filter((item) => item.home).forEach((item) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'pill outline';
+        button.textContent = item.name;
+        button.addEventListener('click', () => {
+          navigate({ kind: 'web', url: item.url, title: item.name, resultKind: 'link' }, { userGesture: true });
+        });
+        embedHost.appendChild(button);
+      });
+    }
   }
 
   function emptyNode(text) {

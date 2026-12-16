@@ -166,6 +166,20 @@ const popup = await popupPromise;
 check('search opens a real tab', !!popup, popup ? popup.url() : 'no popup');
 if (popup) await popup.close().catch(() => {});
 
+const bingPopups = [];
+const onBingPopup = (popup) => { bingPopups.push(popup.url()); };
+page.on('popup', onBingPopup);
+await page.locator('#address').fill('https://www.bing.com/search?q=cats');
+await page.locator('#address').press('Enter');
+await page.waitForFunction(() => {
+  const chip = document.querySelector('#embed-chip');
+  return chip && chip.textContent === 'In this page';
+}, null, { timeout: 15000 });
+const bingFrame = page.frames().find((frame) => /bing\.com\/search/.test(frame.url()));
+check('bing search stays in this tab', !!bingFrame, page.frames().map((frame) => frame.url()).join(' '));
+check('bing search does not open chrome', bingPopups.length === 0, bingPopups.join(' '));
+page.off('popup', onBingPopup);
+
 await page.goto(origin + '/?q=example.com', { waitUntil: 'domcontentloaded' });
 check('q= domain redirects', page.url().startsWith('https://example.com'), page.url());
 

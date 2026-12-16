@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { hint, classifyFrame } = require('../js/embed.js');
+const { hint, classifyFrame, frameUrl } = require('../js/embed.js');
 const visual = require('../js/visual.js');
 const { isAdUrl } = require('../js/adfilter.js');
 const { selectionToPixels, containRect } = require('../js/crop.js');
@@ -26,7 +26,19 @@ test('known hosts are hints, not a proxy list', () => {
   assert.equal(hint('https://en.wikipedia.org/wiki/Cat'), 'likely');
   assert.equal(hint('https://docs.python.org/3/'), 'likely');
   assert.equal(hint('https://www.google.com/search?q=cats'), 'blocked');
+  assert.equal(hint('https://www.bing.com/search?q=cats'), 'likely');
+  assert.equal(hint('https://www.bing.com/images/search?q=cats'), 'likely');
+  assert.equal(hint('https://www.bing.com/'), 'blocked');
+  assert.equal(hint('https://www.bing.com/maps?q=paris'), 'blocked');
+  assert.equal(hint('https://cn.bing.com/search?q=cats'), 'blocked');
+  assert.equal(hint('https://www.youtube.com/embed/abc'), 'likely');
+  assert.equal(hint('https://www.youtube.com/results?search_query=cats'), 'blocked');
+  assert.equal(hint('https://www.desmos.com/calculator'), 'likely');
   assert.equal(hint('https://example.org/page'), 'unknown');
+  assert.equal(frameUrl('https://youtu.be/abc123'), 'https://www.youtube.com/embed/abc123');
+  assert.equal(frameUrl('https://www.youtube.com/watch?v=abc123'), 'https://www.youtube.com/embed/abc123');
+  assert.equal(frameUrl('https://www.youtube.com/shorts/abc123'), 'https://www.youtube.com/embed/abc123');
+  assert.equal(frameUrl('https://www.bing.com/search?q=cats'), 'https://www.bing.com/search?q=cats');
 });
 
 test('a readable about:blank after load means the frame was refused', () => {

@@ -348,6 +348,7 @@ button { cursor: pointer; }
   min-height: 0;
 }
 .side .list-card { flex: 1; }
+.side .stay-card { flex: none; }
 .list-head, .page-head {
   display: flex;
   align-items: center;

@@ -96,6 +96,13 @@
             <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture answer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
           </section>
           <aside class="side">
+            <section class="list-card stay-card" aria-label="Open here">
+              <div class="list-head">
+                <h2>Open here</h2>
+              </div>
+              <p class="hint">These stay on this page. Anything that refuses opens in a Chrome tab.</p>
+              <div class="try-grid" id="home-embed"></div>
+            </section>
             <section class="list-card" aria-label="Bookmarks">
               <div class="list-head">
                 <h2>Bookmarks</h2>
@@ -178,7 +185,7 @@
             <p class="muted">Some sites send a strict Content-Security-Policy and the bookmarklet will not run there. Chrome's own menu still might: right-click an image and look for <strong>Search image with Google Lens</strong>.</p>
 
             <h2>What can open inside Lumen</h2>
-            <p>Lumen tries to show a page in the window below the address bar. If the site refuses (X-Frame-Options or a content-security frame rule), Lumen opens a normal Chrome tab instead. It does not proxy or rewrite the site, and it cannot get around a school filter. A site that does allow embedding can still move this tab to a new address; if that happens, use the browser Back button to return.</p>
+            <p>Lumen tries to show a page in the window below the address bar. If the site refuses, Lumen opens a normal Chrome tab instead. Google, DuckDuckGo, Ecosia, Brave, YouTube's site, and Bing's homepage refuse. Bing search stays here, and so do the buttons under Open here. A YouTube video link opens YouTube's player on this page. Lumen does not proxy or rewrite the site, and it cannot get around a school filter. A site that does allow embedding can still move this tab to a new address; if that happens, use the browser Back button to return.</p>
             <div class="try-grid" id="embed-examples"></div>
 
             <h2>What Lumen cannot do</h2>

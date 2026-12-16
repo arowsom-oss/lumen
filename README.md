@@ -84,7 +84,7 @@ A page with a strict Content-Security-Policy (`script-src`) will not run the boo
 
 ## Pages inside Lumen
 
-The tab strip, Back, Forward, and Reload move through Lumen's own views and through pages it was able to show. Some sites allow an embedded view (Wikipedia and many docs sites). Google, YouTube, Bing, and a lot of social sites do not. Those open in a normal Chrome tab. Lumen does not rewrite the other site to force it in.
+The tab strip, Back, Forward, and Reload move through Lumen's own views and through pages it was able to show. Lumen tries every page in this tab first. Google, DuckDuckGo, Ecosia, Brave, YouTube's site, and Bing's homepage tell Chrome not to allow that, so those open in a Chrome tab. Bing search, Wikipedia, Desmos, GeoGebra, OpenStax, and Project Gutenberg stay here. A YouTube video link opens YouTube's player on this page. Lumen does not rewrite a site to force it in, and it cannot run a second browser such as Chromium inside the tab.
 
 A site that does allow embedding can still send this tab somewhere else. Use the browser Back button to return.
 
