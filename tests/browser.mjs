@@ -159,12 +159,32 @@ check('deny is not treated as embedded', chipDeny !== 'In this page', chipDeny +
 const secretCount = await page.frameLocator('#frame-host iframe').locator('#secret').count().catch(() => 0);
 check('denied body is not visible', secretCount === 0, String(secretCount));
 
-const popupPromise = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null);
+const popupPromise = page.waitForEvent('popup', { timeout: 4000 }).catch(() => null);
 await page.locator('#address').fill('cats');
 await page.locator('#address').press('Enter');
 const popup = await popupPromise;
-check('search opens a real tab', !!popup, popup ? popup.url() : 'no popup');
+check('typed search does not open chrome', !popup, popup ? popup.url() : '');
 if (popup) await popup.close().catch(() => {});
+await page.waitForFunction(() => {
+  const chip = document.querySelector('#embed-chip');
+  return chip && chip.textContent === 'In this page';
+}, null, { timeout: 15000 });
+const typedFrame = page.frames().find((frame) => frame !== page.mainFrame() && /bing\.com\/search\?q=cats/.test(frame.url()));
+check('typed search stays on bing', !!typedFrame, page.frames().map((frame) => frame.url()).join(' '));
+
+await page.evaluate(() => {
+  const settings = JSON.parse(localStorage.getItem('lumen.settings') || '{}');
+  settings.engine = 'google';
+  settings.enginesStay = 1;
+  localStorage.setItem('lumen.settings', JSON.stringify(settings));
+});
+await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+const googlePopupPromise = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null);
+await page.locator('#address').fill('dogs');
+await page.locator('#address').press('Enter');
+const googlePopup = await googlePopupPromise;
+check('google search opens a chrome tab', !!googlePopup, googlePopup ? googlePopup.url() : 'no popup');
+if (googlePopup) await googlePopup.close().catch(() => {});
 
 const bingPopups = [];
 const onBingPopup = (popup) => { bingPopups.push(popup.url()); };

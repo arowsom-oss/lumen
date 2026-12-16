@@ -14,7 +14,7 @@
   }
   var settings = {};
   try { settings = JSON.parse(localStorage.getItem('lumen.settings') || '{}'); } catch (e) {}
-  var result = window.LumenResolve.resolveQuery(raw, settings.engine || 'google');
+  var result = window.LumenResolve.resolveQuery(raw, settings.engine || 'bing');
   if (!result || !result.url) {
     document.documentElement.removeAttribute('data-redirecting');
     return;

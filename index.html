@@ -93,7 +93,7 @@
               </div>
               <div id="crop-stage" class="crop-stage"></div>
             </div>
-            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture answer" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
+            <iframe id="visual-frame" name="lumen-results" class="visual-frame" title="Picture answer" credentialless sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" hidden></iframe>
           </section>
           <aside class="side">
             <section class="list-card stay-card" aria-label="Open here">
@@ -185,7 +185,7 @@
             <p class="muted">Some sites send a strict Content-Security-Policy and the bookmarklet will not run there. Chrome's own menu still might: right-click an image and look for <strong>Search image with Google Lens</strong>.</p>
 
             <h2>What can open inside Lumen</h2>
-            <p>Lumen tries to show a page in the window below the address bar. If the site refuses, Lumen opens a normal Chrome tab instead. Google, DuckDuckGo, Ecosia, Brave, YouTube's site, and Bing's homepage refuse. Bing search stays here, and so do the buttons under Open here. A YouTube video link opens YouTube's player on this page. Lumen does not proxy or rewrite the site, and it cannot get around a school filter. A site that does allow embedding can still move this tab to a new address; if that happens, use the browser Back button to return.</p>
+            <p>A search from Lumen's address bar uses Bing and stays on this page. Google, DuckDuckGo, Ecosia, and Brave cannot be shown inside another page, so picking one of those opens a Chrome tab. The same is true of YouTube's site and Bing's homepage. The buttons under Open here stay here, and a YouTube video link opens YouTube's player on this page. Lumen does not proxy or rewrite a site, and it cannot get around a school filter. A site that does allow embedding can still move this tab to a new address; if that happens, use the browser Back button to return.</p>
             <div class="try-grid" id="embed-examples"></div>
 
             <h2>What Lumen cannot do</h2>
@@ -263,6 +263,7 @@
       <div class="field">
         <span class="segment-label">Search engine</span>
         <div class="segment" id="engine-segment" role="radiogroup" aria-label="Search engine"></div>
+        <p class="hint">Bing stays on this page. Google, DuckDuckGo, Ecosia, and Brave open a Chrome tab.</p>
       </div>
       <label class="check"><input type="checkbox" id="hide-ads" checked> Hide bookmarks and history that point at known ad networks</label>
       <p class="hint">Lumen opens results in a real Chrome tab, so it cannot remove ads from Google or from other sites.</p>

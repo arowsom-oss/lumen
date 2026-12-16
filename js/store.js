@@ -12,7 +12,8 @@
   const DEFAULTS = {
     theme: 'system',
     accent: '#a6d49a',
-    engine: 'google',
+    engine: 'bing',
+    enginesStay: 1,
     provider: 'bing',
     visual: 3,
     hideAdLinks: true,
@@ -24,7 +25,11 @@
     let stored = {};
     try { stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) {}
     const settings = Object.assign({}, DEFAULTS, stored || {});
-    if (!settings.engine) settings.engine = 'google';
+    if (!settings.engine) settings.engine = 'bing';
+    if (!stored || stored.enginesStay !== 1) {
+      settings.engine = 'bing';
+      settings.enginesStay = 1;
+    }
     if (!stored || stored.visual !== 3) {
       settings.provider = 'bing';
       settings.visual = 3;

@@ -52,7 +52,7 @@ What the query does:
 - `example.com` or `https://example.com/page` opens that site.
 - `!yt cats` opens YouTube's search. `!b` is Bing, `!ddg` is DuckDuckGo, `!g` is Google.
 - `!lens` opens Google Lens. `!lens` plus an image address opens that image in Lens.
-- Anything else searches with the engine you picked (Google, Bing, DuckDuckGo, Ecosia, or Brave).
+- Anything else searches with the engine you picked. Bing is the default, and from Lumen's own address bar those results stay on the page. Google, DuckDuckGo, Ecosia, and Brave open a Chrome tab.
 
 The redirect happens before the page draws. Private mode does not save that search.
 
@@ -84,7 +84,7 @@ A page with a strict Content-Security-Policy (`script-src`) will not run the boo
 
 ## Pages inside Lumen
 
-The tab strip, Back, Forward, and Reload move through Lumen's own views and through pages it was able to show. Lumen tries every page in this tab first. Google, DuckDuckGo, Ecosia, Brave, YouTube's site, and Bing's homepage tell Chrome not to allow that, so those open in a Chrome tab. Bing search, Wikipedia, Desmos, GeoGebra, OpenStax, and Project Gutenberg stay here. A YouTube video link opens YouTube's player on this page. Lumen does not rewrite a site to force it in, and it cannot run a second browser such as Chromium inside the tab.
+The tab strip, Back, Forward, and Reload move through Lumen's own views and through pages it was able to show. Lumen tries every page in this tab first. Typing a search uses Bing, and the results stay under the address bar. Google, DuckDuckGo, Ecosia, Brave, YouTube's site, and Bing's homepage tell Chrome not to allow that, so those open in a Chrome tab. Wikipedia, Desmos, GeoGebra, OpenStax, and Project Gutenberg stay here. A YouTube video link opens YouTube's player on this page. Lumen does not rewrite a site to force it in, and it cannot run a second browser such as Chromium inside the tab.
 
 A site that does allow embedding can still send this tab somewhere else. Use the browser Back button to return.
 
