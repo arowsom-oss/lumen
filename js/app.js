@@ -27,6 +27,11 @@
   let toastTimer = 0;
   let workToken = 0;
   let bgObjectUrl = '';
+  let campTimer = 0;
+  let campStream = null;
+  let campVideo = null;
+  let campPrev = null;
+  let campCanvas = null;
 
   const state = {
     tabs: [],
@@ -35,7 +40,8 @@
     bookmarks: LumenStore.loadBookmarks(),
     history: LumenResolve.readHistory(),
     private: false,
-    lens: blankLens()
+    lens: blankLens(),
+    kept: []
   };
 
   const $ = (id) => document.getElementById(id);
@@ -935,15 +941,18 @@
 
   function showMatches() {
     const frame = $('visual-frame');
+    const first = !$('lens-panel').classList.contains('is-results');
     frame.hidden = false;
     $('lens-panel').classList.add('is-results');
     $('home-grid').classList.add('is-results');
     updateAnswerUi();
+    if (!first) return;
     const scroller = $('view-home');
     if (scroller) scroller.scrollTop = 0;
   }
 
   function clearPreview() {
+    stopCamp(true);
     workToken += 1;
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens = blankLens();
@@ -1025,27 +1034,41 @@
     });
   }
 
-  async function setFilePreview(blob, send) {
-    workToken += 1;
-    const jpeg = await recompress(blob);
+  function setFilePreview(blob, send) {
+    const token = ++workToken;
+    const previewUrl = URL.createObjectURL(blob);
     if (state.lens.previewUrl) URL.revokeObjectURL(state.lens.previewUrl);
     state.lens.mode = 'file';
-    state.lens.worked = null;
-    state.lens.blob = jpeg;
-    state.lens.png = await toPng(jpeg);
+    state.lens.blob = blob;
+    state.lens.png = null;
     state.lens.imageUrl = '';
-    state.lens.bingB64 = await blobToBase64(jpeg);
-    state.lens.previewUrl = URL.createObjectURL(jpeg);
+    state.lens.bingB64 = '';
+    state.lens.previewUrl = previewUrl;
     state.lens.reachable = null;
+    state.lens.worked = send && state.settings.answer ? { pending: true } : null;
     showPreview();
-    setLensStatus('Looking at the picture…');
-    if (send && state.settings.answer) startWork(jpeg);
-    state.lens.reachable = await checkReachable('bing');
-    if (!state.lens.reachable) setLensStatus(LumenVisual.unreachableMessage('bing'));
-    else if (!state.lens.bingB64) setLensStatus('Could not prepare that image.');
-    else if (send) await submitVisual();
-    else setLensStatus(readyMessage());
-    showPreview();
+    if (send) showMatches();
+    setLensStatus(send ? 'Looking at the picture…' : readyMessage());
+    if (send && state.settings.answer) startWork(blob, token);
+    if (!send) return;
+    const reachP = checkReachable('bing');
+    const prepP = recompress(blob).then((jpeg) => blobToBase64(jpeg).then((b64) => ({ jpeg, b64 })));
+    Promise.all([reachP, prepP]).then(([ok, prep]) => {
+      if (token !== workToken) return;
+      state.lens.reachable = ok;
+      state.lens.blob = prep.jpeg;
+      state.lens.bingB64 = prep.b64;
+      if (!ok) {
+        setLensStatus(LumenVisual.unreachableMessage('bing'));
+        return;
+      }
+      postPicture(prep.b64);
+      if (!(state.lens.worked && state.lens.worked.answer)) setLensStatus(matchesMessage());
+      finishVisual('bing', LumenVisual.BING_HOME, 'Picture search');
+    }).catch(() => {
+      if (token !== workToken) return;
+      setLensStatus('Could not prepare that image.');
+    });
   }
 
   async function setUrlPreview(url) {
@@ -1092,8 +1115,108 @@
     setLensStatus('Download the picture, then open Google Lens in this tab.');
   }
 
-  function startWork(blob) {
-    const token = ++workToken;
+  function saveKept() {
+    if (state.private) return;
+    const rows = state.kept.map((row) => ({
+      id: row.id,
+      answer: row.answer,
+      steps: row.steps,
+      read: row.read,
+      at: row.at,
+      thumb: row.thumb || ''
+    }));
+    try {
+      sessionStorage.setItem('lumen.kept', JSON.stringify(rows));
+    } catch (err) {
+      try {
+        sessionStorage.setItem('lumen.kept', JSON.stringify(rows.map((row) => Object.assign({}, row, { thumb: '' }))));
+      } catch (e) {}
+    }
+  }
+
+  function loadKept() {
+    state.kept = [];
+    if (state.private) return;
+    try {
+      const rows = JSON.parse(sessionStorage.getItem('lumen.kept') || '[]');
+      if (Array.isArray(rows)) state.kept = rows.filter((row) => row && row.answer).slice(0, 40);
+    } catch (err) {}
+  }
+
+  function renderKept() {
+    const host = $('kept');
+    const list = $('kept-list');
+    if (!host || !list) return;
+    host.hidden = state.kept.length === 0;
+    list.replaceChildren();
+    state.kept.forEach((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kept-item';
+      if (item.thumb) {
+        const img = document.createElement('img');
+        img.src = item.thumb;
+        img.alt = '';
+        button.appendChild(img);
+      }
+      const text = document.createElement('span');
+      text.className = 'kept-answer';
+      text.textContent = item.answer;
+      button.appendChild(text);
+      button.addEventListener('click', () => {
+        state.lens.worked = { answer: item.answer, steps: item.steps || [], read: item.read || '' };
+        updateAnswerUi();
+      });
+      list.appendChild(button);
+    });
+  }
+
+  function thumbData(blob) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = 72 / Math.max(img.naturalWidth, img.naturalHeight);
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/jpeg', 0.7));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(''); };
+      img.src = url;
+    });
+  }
+
+  function rememberKept(solved, blob) {
+    if (!solved || !solved.answer) return;
+    if (state.kept[0] && state.kept[0].answer === solved.answer) return;
+    const item = {
+      id: uid(),
+      answer: solved.answer,
+      steps: solved.steps || [],
+      read: solved.read || '',
+      at: Date.now(),
+      thumb: ''
+    };
+    state.kept.unshift(item);
+    if (state.kept.length > 40) state.kept.length = 40;
+    renderKept();
+    saveKept();
+    if (state.private || !blob) return;
+    thumbData(blob).then((thumb) => {
+      if (!thumb) return;
+      const found = state.kept.find((row) => row.id === item.id);
+      if (!found) return;
+      found.thumb = thumb;
+      renderKept();
+      saveKept();
+    });
+  }
+
+  function startWork(blob, token) {
+    if (token == null) token = ++workToken;
     state.lens.worked = { pending: true };
     updateAnswerUi();
     LumenRead.readBlob(blob).then((text) => {
@@ -1102,6 +1225,10 @@
       state.lens.worked = solved
         ? { answer: solved.answer, steps: solved.steps, read: solved.read }
         : { miss: true };
+      if (solved) rememberKept(solved, blob);
+      if (campStream) setLensStatus('Camping. New answers stack on this page as the screen changes.');
+      else if (solved) setLensStatus('Answer added. The next picture can go now.');
+      else setLensStatus('No problem to solve in that picture.');
       updateAnswerUi();
     }).catch(() => {
       if (token !== workToken) return;
@@ -1316,12 +1443,53 @@
     return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.86));
   }
 
-  async function startCapture() {
+  function primeReader() {
+    try { LumenRead.warm(); } catch (err) {}
+  }
+
+  function sampleFrame(video) {
+    if (!video.videoWidth) return null;
+    if (!campCanvas) campCanvas = document.createElement('canvas');
+    campCanvas.width = 32;
+    campCanvas.height = 18;
+    const ctx = campCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(video, 0, 0, 32, 18);
+    return ctx.getImageData(0, 0, 32, 18).data;
+  }
+
+  function frameChanged(video) {
+    const sample = sampleFrame(video);
+    if (!sample) return false;
+    if (!campPrev) {
+      campPrev = new Uint8ClampedArray(sample);
+      return true;
+    }
+    let diff = 0;
+    for (let i = 0; i < sample.length; i += 16) diff += Math.abs(sample[i] - campPrev[i]);
+    if (diff < 140) return false;
+    campPrev.set(sample);
+    return true;
+  }
+
+  function captureStill(video) {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+  }
+
+  async function openShare(status) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       toast('Screen capture is not available in this browser.');
-      return;
+      return null;
     }
-    setLensStatus('Chrome will ask what to share. You stay on this page.');
+    primeReader();
+    setLensStatus(status);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
     let stream;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
@@ -1332,11 +1500,9 @@
       });
     } catch (err) {
       toast('Screen capture was cancelled.');
-      return;
+      setLensStatus('');
+      return null;
     }
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
     video.srcObject = stream;
     try {
       await video.play();
@@ -1346,15 +1512,72 @@
     } catch (err) {
       stream.getTracks().forEach((track) => track.stop());
       toast('Could not read the capture.');
+      return null;
+    }
+    return { stream, video };
+  }
+
+  function stopCamp(silent) {
+    if (campTimer) clearInterval(campTimer);
+    campTimer = 0;
+    if (campStream) campStream.getTracks().forEach((track) => track.stop());
+    campStream = null;
+    campVideo = null;
+    campPrev = null;
+    const button = $('camp-btn');
+    if (button) {
+      button.textContent = 'Camp';
+      button.setAttribute('aria-pressed', 'false');
+      button.classList.add('outline');
+      button.classList.remove('fill');
+    }
+    if (!silent) setLensStatus('Camp stopped. The answers stay on this page.');
+  }
+
+  function grabCampFrame() {
+    if (!campVideo || !campStream) return;
+    if (state.lens.worked && state.lens.worked.pending) return;
+    if (!frameChanged(campVideo)) return;
+    captureStill(campVideo).then((blob) => {
+      if (blob && campStream) setFilePreview(blob, true);
+    });
+  }
+
+  async function startCamp() {
+    if (campStream) {
+      stopCamp();
       return;
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext('2d').drawImage(video, 0, 0);
-    stream.getTracks().forEach((track) => track.stop());
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-    if (blob) await setFilePreview(blob, true);
+    const shared = await openShare('Chrome will ask what to share. This page keeps reading that screen.');
+    if (!shared) return;
+    campStream = shared.stream;
+    campVideo = shared.video;
+    campPrev = null;
+    const track = shared.stream.getVideoTracks()[0];
+    if (track) track.addEventListener('ended', () => stopCamp());
+    const button = $('camp-btn');
+    button.textContent = 'Stop camp';
+    button.setAttribute('aria-pressed', 'true');
+    button.classList.add('fill');
+    button.classList.remove('outline');
+    setLensStatus('Camping. New answers stack on this page as the screen changes.');
+    grabCampFrame();
+    campTimer = setInterval(grabCampFrame, 1100);
+  }
+
+  async function startCapture() {
+    if (campStream && campVideo) {
+      const blob = await captureStill(campVideo);
+      const sample = sampleFrame(campVideo);
+      if (sample) campPrev = new Uint8ClampedArray(sample);
+      if (blob && campStream) setFilePreview(blob, true);
+      return;
+    }
+    const shared = await openShare('Chrome will ask what to share. You stay on this page.');
+    if (!shared) return;
+    const blob = await captureStill(shared.video);
+    shared.stream.getTracks().forEach((track) => track.stop());
+    if (blob) setFilePreview(blob, true);
   }
 
   async function cropCurrent() {
@@ -1641,7 +1864,18 @@
         runCode();
       }
     });
+    $('capture-btn').addEventListener('pointerdown', primeReader);
+    $('camp-btn').addEventListener('pointerdown', primeReader);
+    $('choose-file').addEventListener('pointerdown', primeReader);
+    $('lens-toolbar').addEventListener('pointerdown', primeReader);
     $('capture-btn').addEventListener('click', startCapture);
+    $('camp-btn').addEventListener('click', startCamp);
+    $('kept-clear').addEventListener('click', () => {
+      state.kept = [];
+      saveKept();
+      renderKept();
+    });
+    window.addEventListener('pagehide', () => stopCamp(true));
     $('lens-toolbar').addEventListener('click', () => {
       const entry = currentEntry();
       if (!entry || entry.kind !== 'home') {
@@ -1794,6 +2028,7 @@
     }
     document.documentElement.removeAttribute('data-redirecting');
     state.private = LumenStore.isPrivate();
+    loadKept();
     applyTheme();
     updateProviderUi();
     buildSettings();
@@ -1812,9 +2047,8 @@
       history.replaceState(snapshot(), '', hashForCurrent());
     }
     render();
-    const warmReader = () => { try { LumenRead.warm(); } catch (err) {} };
-    if (window.requestIdleCallback) requestIdleCallback(warmReader, { timeout: 1200 });
-    else setTimeout(warmReader, 300);
+    renderKept();
+    primeReader();
     LumenStore.getBackground().then((blob) => { if (blob) applyBackground(blob); }).catch(() => {});
     loadThumbs();
     renderSetup();

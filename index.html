@@ -25,6 +25,11 @@
   <script src="js/resolve.js"></script>
   <script src="js/redirect.js"></script>
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    ['vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/tesseract-core-simd-lstm.wasm.js', 'vendor/tesseract/eng.traineddata.gz'].forEach(function (url) {
+      fetch(url).then(function (res) { return res.arrayBuffer(); }).catch(function () {});
+    });
+  </script>
 </head>
 <body>
   <div class="shell">
@@ -77,6 +82,7 @@
             <div class="lens-actions">
               <button type="button" class="pill fill" id="answer-toggle" aria-pressed="true">Answer</button>
               <button type="button" class="pill fill" id="capture-btn">Capture screen</button>
+              <button type="button" class="pill outline" id="camp-btn" aria-pressed="false" title="Share a screen once. This page keeps reading it and stacks each answer.">Camp</button>
               <button type="button" class="pill outline" id="choose-file">Choose image</button>
               <input id="file-input" type="file" accept="image/*" hidden>
               <a id="bookmarklet" class="pill outline bookmarklet" href="#" draggable="true">Search</a>
@@ -88,6 +94,13 @@
               <ol id="worked-steps" class="worked-steps"></ol>
               <p id="worked-read" class="worked-read"></p>
             </div>
+            <section id="kept" class="kept" hidden aria-label="Kept answers">
+              <div class="kept-head">
+                <h2>Kept answers</h2>
+                <button type="button" class="text-btn" id="kept-clear">Clear</button>
+              </div>
+              <div id="kept-list" class="kept-list"></div>
+            </section>
             <p id="answer-note" class="answer-note" hidden>Similar pages are underneath. They can be a different problem.</p>
             <div id="crop" class="crop" hidden>
               <div class="crop-bar">
@@ -168,6 +181,7 @@
               <li>On the start page, click <strong>Capture screen</strong> or <strong>Choose image</strong>. You can also drop or paste a picture.</li>
               <li>The picture stays at the top. With <strong>Answer</strong> on, Lumen works a math problem from the text in the picture and shows that answer here. Similar pages load underneath, and they can be a different problem.</li>
               <li>Click <strong>Crop</strong> if you only want one part of the picture searched. The crop stays on this page.</li>
+              <li><strong>Camp</strong> asks once which screen to share, then keeps reading that screen. Each new answer is added to Kept answers, so you can stay on this page.</li>
             </ol>
             <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The reading happens on this Chromebook. The pages underneath are Bing's visual search. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the similar pages. <strong>Code</strong> runs a snippet in a box that cannot see your bookmarks or history.</p>
 

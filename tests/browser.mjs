@@ -352,6 +352,9 @@ for (const [file, expect] of problems) {
   check('worked ' + file, (await value.textContent()).trim() === expect, await value.textContent());
   await page.screenshot({ path: path.join(shots, 'answer-' + file.replace('.jpg', '') + '.png') });
 }
+await page.waitForFunction(() => document.querySelectorAll('#kept-list .kept-answer').length >= 5);
+const keptText = await page.locator('#kept-list').innerText();
+check('answers stack while you stay on the page', keptText.includes('x = 5') && keptText.includes('1728'), keptText.slice(0, 180));
 const franceStay = page.url();
 await page.locator('#file-input').setInputFiles({
   name: 'france.jpg',
