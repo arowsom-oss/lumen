@@ -8,6 +8,8 @@ An Electron app (a separate Mac, Windows, and Linux program) was the first idea.
 
 On the Chromebook, open the published link in Chrome. You do not install Node, and you do not download a file.
 
+The live site is https://arowsom-oss.github.io/lumen/.
+
 To run the same files on your own computer:
 
 1. Install [Node.js](https://nodejs.org/) only if you want the tests. Opening the site needs Python 3, which macOS and many Linux systems already have. ChromeOS can use the Linux terminal if your admin has turned it on (Settings, Advanced, Developers, Linux development environment). School admins often leave that off.
