@@ -107,7 +107,11 @@ The ad control only hides bookmarks and history whose host is a known ad network
 - Ctrl or Cmd+L, or `/` when you are not typing: address bar
 - Ctrl or Cmd+R on a framed page: reload that frame
 - Alt+L: capture
-- Escape: close a crop, menu, or dialog
+- Escape: close a crop, menu, dialog, or Blocks after the mouse is released
+
+## Blocks
+
+**Blocks** opens a little first-person world on this page. Click the picture to look around. WASD walks, Space jumps, Shift is slow, and F flies. Left click breaks the block you are looking at. Right click places the block you picked. The number keys choose a block. The world is saved on this device. **New world** starts another one. Private mode does not save it.
 
 ## What this cannot do
 

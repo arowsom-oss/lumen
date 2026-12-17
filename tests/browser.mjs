@@ -373,6 +373,21 @@ await page.locator('#code-run').click();
 await page.waitForFunction(() => document.querySelector('#code-out').textContent.includes('1,4,9') || document.querySelector('#code-out').textContent.includes('[1,4,9]') || document.querySelector('#code-out').textContent.includes('1, 4, 9'), null, { timeout: 8000 });
 check('code runs in the page', /1,\s*4,\s*9/.test(await page.locator('#code-out').textContent()));
 
+await page.locator('#blocks-btn').click();
+await page.waitForFunction(() => {
+  const stats = window.LumenBlocks && LumenBlocks.stats();
+  return stats && stats.gl && stats.frames > 2;
+}, null, { timeout: 8000 });
+const blocks = await page.evaluate(() => LumenBlocks.stats());
+check('blocks world draws', blocks.solid > 1000 && blocks.pixel.some((channel) => channel > 8), JSON.stringify(blocks.pixel) + ' ' + blocks.error);
+await page.screenshot({ path: path.join(shots, 'blocks.png') });
+const before = await page.evaluate(() => LumenBlocks.aim());
+const dug = await page.evaluate(() => LumenBlocks.dig());
+const after = await page.evaluate(() => LumenBlocks.aim());
+check('blocks break changes the block in front', !!(dug && before && after && (before.x !== after.x || before.y !== after.y || before.z !== after.z)));
+await page.locator('#blocks-close').click();
+check('blocks closes', await page.locator('#blocks-layer').isHidden());
+
 await browser.close();
 server.close();
 if (failures.length) {

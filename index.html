@@ -49,6 +49,7 @@
         <div class="tool-cluster">
           <button type="button" class="icon-btn" id="star" aria-label="Bookmark this page" aria-pressed="false"></button>
           <button type="button" class="icon-btn" id="lens-toolbar" aria-label="Capture screen"></button>
+          <button type="button" class="pill outline" id="blocks-btn" aria-pressed="false" title="A little block world on this page.">Blocks</button>
           <button type="button" class="pill outline" id="code-btn" aria-pressed="false">Code</button>
           <button type="button" class="pill outline" id="private-btn" aria-pressed="false">Private</button>
           <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings"></button>
@@ -183,7 +184,7 @@
               <li>Click <strong>Crop</strong> if you only want one part of the picture searched. The crop stays on this page.</li>
               <li><strong>Camp</strong> asks once which screen to share, then keeps reading that screen. Each new answer is added to Kept answers, so you can stay on this page.</li>
             </ol>
-            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The reading happens on this Chromebook. The pages underneath are Bing's visual search. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the similar pages. <strong>Code</strong> runs a snippet in a box that cannot see your bookmarks or history.</p>
+            <p class="muted">Chrome asks what to share when you capture. That picker is Chrome's, and it closes back to this page. Lumen does not open another site for the capture. The reading happens on this Chromebook. The pages underneath are Bing's visual search. If Bing cannot be reached, Lumen says so and does not send the picture somewhere else. Turn <strong>Answer</strong> off if you only want the similar pages. <strong>Code</strong> runs a snippet in a box that cannot see your bookmarks or history. <strong>Blocks</strong> is a little world on this page: click it, then click the picture to look around.</p>
 
             <h2>Use Lumen from Chrome's address bar</h2>
             <p>This is a site search, the same kind of shortcut as the ones in your settings screenshots. School devices often let you add one even when you cannot install apps.</p>
@@ -319,6 +320,19 @@
 
   <div id="menu" class="menu" hidden role="menu"></div>
   <div id="toast" class="toast" hidden role="status"></div>
+  <div id="blocks-layer" class="blocks-layer" hidden>
+    <canvas id="blocks-canvas" tabindex="0" aria-label="Block world"></canvas>
+    <div class="blocks-crosshair" aria-hidden="true"></div>
+    <div class="blocks-bar">
+      <strong>Blocks</strong>
+      <span id="blocks-mode" class="blocks-mode"></span>
+      <span id="blocks-help" class="hint">Click the world to look around. Esc releases the mouse, then Esc closes.</span>
+      <button type="button" class="pill outline" id="blocks-new">New world</button>
+      <button type="button" class="pill outline" id="blocks-close">Close</button>
+    </div>
+    <div id="blocks-hotbar" class="blocks-hotbar"></div>
+    <p id="blocks-error" class="blocks-error" hidden>This browser can't draw the world.</p>
+  </div>
   <script src="js/adfilter.js"></script>
   <script src="js/bookmarks.js"></script>
   <script src="js/embed.js"></script>
@@ -328,5 +342,6 @@
   <script src="js/crop.js"></script>
   <script src="js/store.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/blocks.js"></script>
 </body>
 </html>

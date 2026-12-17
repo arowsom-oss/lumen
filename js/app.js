@@ -1939,6 +1939,11 @@
   function onKey(event) {
     const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     if (event.key === 'Escape') {
+      if (document.pointerLockElement) return;
+      if (window.LumenBlocks && LumenBlocks.isOpen()) {
+        LumenBlocks.close();
+        return;
+      }
       if (!$('crop').hidden) {
         $('crop-cancel').click();
         return;
